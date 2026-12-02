@@ -1,0 +1,13 @@
+# Google C++ Style（clang-format 配置）
+# 用法：clang-format -i src/mtc_tutorial/src/*.cpp
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++17
+ColumnLimit: 80
+DerivePointerAlignment: false
+PointerAlignment: Left
+IndentWidth: 2
+ContinuationIndentWidth: 4
+UseTab: Never
+SortIncludes: CaseSensitive
+ReflowComments: false

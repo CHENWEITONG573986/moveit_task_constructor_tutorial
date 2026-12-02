@@ -62,9 +62,15 @@ MTC_demo/                         # colcon 工作空间根目录
 │       └── config/mtc.rviz       # Motion Planning Tasks 面板配置
 ├── cmake/
 │   └── tl_expected_compat.cmake  # MoveIt 2.5.10 的 tl::expected 别名修复
+├── .clang-format                 # Google C++ Style 格式化配置
 ├── LICENSE
 └── NOTICE                        # 官方资料来源与改编说明
 ```
+
+### 代码规范
+
+- **代码风格**：Google C++ Style，已提供 `.clang-format`，可用 `clang-format -i src/mtc_tutorial/src/*.cpp` 一键格式化。
+- **注释**：文件头、类、函数使用 **Doxygen 风格**（`@file` / `@brief` / `@param` / `@return`），关键实现处保留行内 `//` 说明。
 
 ## 3. 快速开始
 
