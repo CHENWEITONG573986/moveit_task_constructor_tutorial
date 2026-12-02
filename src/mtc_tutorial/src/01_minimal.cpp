@@ -96,6 +96,8 @@ public:
     }
 
     RCLCPP_INFO(LOGGER, "规划成功，共保留 %zu 个完整解", task_.solutions().size());
+    // 明确告诉使用者这个任务会做什么，避免误以为“机械臂没动”。
+    RCLCPP_INFO(LOGGER, "本任务包含两个动作：夹爪打开 + 机械臂移动到 ready 姿态");
     // solutions() 按代价排序，front() 是当前最优解；发布它供 RViz 回放。
     task_.introspection().publishSolution(*task_.solutions().front());
 
@@ -126,19 +128,30 @@ private:
     task.loadRobotModel(node_);
 
     const std::string hand_group = "hand";
+    const std::string arm_group = "panda_arm";
+
     auto current_state = std::make_unique<mtc::stages::CurrentState>("01 current state");
     // CurrentState 是 Generator：获取当前机器人状态和规划场景，并向后续 Stage 输出。
     task.add(std::move(current_state));
 
-    // JointInterpolationPlanner 在关节空间插值，适合夹爪这类简单、短距离运动。
-    // 它不是通用避障规划器，不能替代 OMPL 处理复杂机械臂运动。
+    // 两种规划器分工不同：
+    // - JointInterpolationPlanner：在关节空间插值，适合夹爪这类简单、短距离运动。
+    // - PipelinePlanner（默认 OMPL）：机械臂的自由空间避障规划，能生成明显的手臂轨迹。
     auto joint_interpolation = std::make_shared<mtc::solvers::JointInterpolationPlanner>();
+    auto pipeline = std::make_shared<mtc::solvers::PipelinePlanner>(node_);
 
     auto open_hand = std::make_unique<mtc::stages::MoveTo>("02 open hand", joint_interpolation);
     open_hand->setGroup(hand_group);
     // "open" 是 Panda SRDF 中 hand 规划组的命名状态，不是代码里临时计算的关节值。
     open_hand->setGoal("open");
     task.add(std::move(open_hand));
+
+    // 让机械臂移动到 SRDF 的 "ready" 命名状态。这一步会让手臂 7 个关节明显运动，
+    // 是 01_minimal 里“看得见”的部分（夹爪开合动作很小，很容易忽略）。
+    auto move_arm = std::make_unique<mtc::stages::MoveTo>("03 move arm to ready", pipeline);
+    move_arm->setGroup(arm_group);
+    move_arm->setGoal("ready");
+    task.add(std::move(move_arm));
 
     return task;
   }

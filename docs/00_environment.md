@@ -1,5 +1,7 @@
 # 第 00 章：环境准备与项目运行
 
+> **给第一次接触 MTC 的你：** 环境搭好后，先别读文档，直接跑 `demo:=04_pick_place execute:=true` 看一遍机械臂“抓→搬→放”的完整过程，再看 RViz 左下角的 **Motion Planning Tasks** 面板。有了直观印象再回来读本章和[第 01 章](01_concepts.md)。`01_minimal` 动作很小，不适合建立第一印象。
+
 ## 学习目标
 
 - 确认 ROS 2 Humble、MoveIt 2 和 MTC 的版本关系。

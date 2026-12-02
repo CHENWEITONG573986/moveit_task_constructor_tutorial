@@ -14,10 +14,13 @@
 ```text
 01 | minimal task
 ├── 01 current state     CurrentState（Generator）
-└── 02 open hand         MoveTo + JointInterpolationPlanner（Propagator）
+├── 02 open hand         MoveTo + JointInterpolationPlanner（Propagator）
+└── 03 move arm to ready MoveTo + PipelinePlanner（Propagator）
 ```
 
-它不会让机械臂抓取物体，只把 Panda 夹爪移动到 SRDF 命名状态 `open`。任务虽然简单，但已包含所有 MTC 程序的共同骨架。
+这个示例会做两件“看得见”的事：把夹爪打开、把机械臂移动到 SRDF 命名状态 `ready`。之所以叫“最小”，是因为它还没有抓取、IK、容器这些概念，但已包含所有 MTC 程序的共同骨架。
+
+> 只有夹爪开合的动作非常小，容易误以为“没动”；真正明显的是 `03 move arm to ready` 这一段手臂运动。执行时请盯着整条手臂看。
 
 ## 2. 运行
 
@@ -39,6 +42,8 @@ ros2 launch mtc_tutorial demo.launch.py demo:=01_minimal
 ros2 launch mtc_tutorial demo.launch.py demo:=01_minimal execute:=true
 ```
 
+执行时预期看到：夹爪手指微微张开（约 3.5 cm，很小），**机械臂 7 个关节从当前姿态移动到 `ready` 姿态**（这段动作明显）。
+
 修改物体初始位置：
 
 ```bash
@@ -46,7 +51,7 @@ ros2 launch mtc_tutorial demo.launch.py \
   demo:=01_minimal object_x:=0.45 object_y:=-0.20
 ```
 
-最小任务不会与物体交互，但 RViz 的 PlanningScene 中应显示绿色圆柱。这一步用来确认场景接口工作正常。
+最小任务不会与物体交互，但 RViz 的 PlanningScene 中应显示绿色圆柱。这一步用来确认场景接口工作正常（圆柱只是一个“摆在场景里的目标”，不参与本任务运动）。
 
 ## 3. 代码精读
 
@@ -132,7 +137,21 @@ open_hand->setGoal("open");
 
 `MoveTo` 也支持关节 map、RobotState 或 PoseStamped，不只是命名状态。
 
-### 3.6 init、plan、publish 和 execute
+### 3.6 让手臂动起来：第二个 MoveTo
+
+夹爪开合幅度很小，为了让“最小任务”也能明显看到运动，代码里紧接着加了一步：
+
+```cpp
+auto pipeline = std::make_shared<mtc::solvers::PipelinePlanner>(node_);
+auto move_arm = std::make_unique<mtc::stages::MoveTo>("03 move arm to ready", pipeline);
+move_arm->setGroup("panda_arm");
+move_arm->setGoal("ready");
+task.add(std::move(move_arm));
+```
+
+这里换了 `PipelinePlanner`（默认 OMPL），因为它做的是机械臂自由空间避障规划，与夹爪的关节插值不同。`ready` 是 Panda SRDF 里 `panda_arm` 组的命名状态。
+
+### 3.7 init、plan、publish 和 execute
 
 ```cpp
 task_.init();
@@ -152,27 +171,24 @@ task_.execute(*task_.solutions().front());  // 仅 execute=true 时
 
 ## 4. RViz 观察步骤
 
-1. 展开 Task，确认有两个 Stage。
+1. 展开 Task，确认有三个 Stage。
 2. 点击 `CurrentState`，查看其输出状态。
-3. 点击 `open hand`，选择成功 Solution。
-4. 比较轨迹起点和终点的手指关节。
-5. 查看 Solution 的 cost。简单夹爪运动通常只有少量候选。
+3. 点击 `open hand`，选择成功 Solution，看手指关节变化。
+4. 点击 `move arm to ready`，选择成功 Solution，拖动时间轴回放——这一段手臂运动最明显。
+5. 查看 Solution 的 cost。
 6. 默认模式下再次点击 Solution 可重复回放，不会执行真实轨迹。
 
 ## 5. 动手实验
 
-### 实验 A：改成移动机械臂
+### 实验 A：把手臂目标改成别的命名状态
 
-复制 `open hand` Stage 的构造方式，新建一个 Stage：
+`move arm to ready` 已经演示了手臂运动。试着把目标改成 `extended`：
 
 ```cpp
-auto ready = std::make_unique<mtc::stages::MoveTo>("move arm ready", interpolation);
-ready->setGroup("panda_arm");
-ready->setGoal("ready");
-task.add(std::move(ready));
+move_arm->setGoal("extended");
 ```
 
-把它放在 `open hand` 后。思考：关节插值和 OMPL 在这里有何差异？如果中间加入障碍物，关节插值是否仍能可靠避障？
+重新编译运行，比较两者手臂轨迹差异。思考：关节插值和 OMPL 在这里有何差异？如果中间加入障碍物，关节插值是否仍能可靠避障？
 
 ### 实验 B：让规划失败
 
@@ -184,9 +200,9 @@ open_hand->setGoal("this_state_does_not_exist");
 
 观察是初始化阶段还是规划阶段报错。实验后恢复为 `open`。
 
-### 实验 C：增加第二个运动
+### 实验 C：增加第三个运动
 
-在打开夹爪后增加 `MoveTo("close hand")`，目标为 `close`。预期 Stage 树有三个节点，完整 Solution 包含先开后合两个子轨迹。
+在 `move arm to ready` 后再增加一步 `MoveTo("close hand")`，目标为 `close`。预期 Stage 树有四个节点，完整 Solution 包含先开、再移臂、再合三个子轨迹。
 
 ## 6. 常见错误
 
@@ -198,4 +214,4 @@ open_hand->setGoal("this_state_does_not_exist");
 
 ## 本章检查点
 
-你能解释 `CurrentState` 捕获的两类信息、`MoveTo` 三个关键配置，以及 `plan()` 和 `execute()` 的本质区别。下一章将用 FixedState 构造可重复起点，并学习笛卡尔相对运动。
+你能解释 `CurrentState` 捕获的两类信息、`MoveTo` 三个关键配置、夹爪（关节插值）与手臂（OMPL）两种 Solver 的区别，以及 `plan()` 和 `execute()` 的本质区别。下一章将用 FixedState 构造可重复起点，并学习笛卡尔相对运动。
