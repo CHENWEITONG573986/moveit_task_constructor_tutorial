@@ -1,0 +1,15 @@
+build/
+install/
+log/
+.cache/
+.vscode/
+.idea/
+*.swp
+*~
+*.log
+__pycache__/
+*.pyc
+
+# 第三方 MTC 源码（依赖，不随本仓库提交；按第 00 章方式自行拉取）
+src/moveit_task_constructor/
+
