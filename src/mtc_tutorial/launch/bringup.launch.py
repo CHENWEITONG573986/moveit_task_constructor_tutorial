@@ -6,12 +6,17 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import ExecuteProcess
+from launch.actions import DeclareLaunchArgument, ExecuteProcess
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
 
 def generate_launch_description():
+    # use_rviz 开关：无界面环境（如 CI / SSH）可传 use_rviz:=false。
+    use_rviz = LaunchConfiguration("use_rviz")
+
     # 与 MoveIt Humble 官方 MTC 教程使用同一套 Panda URDF/SRDF 和控制器配置。
     moveit_config = (
         MoveItConfigsBuilder("moveit_resources_panda")
@@ -49,6 +54,7 @@ def generate_launch_description():
             moveit_config.robot_description_kinematics,
             moveit_config.planning_pipelines,
         ],
+        condition=IfCondition(use_rviz),
     )
 
     # Panda URDF 的根 Link 是 panda_link0；world -> panda_link0 由静态 TF 发布。
@@ -98,6 +104,17 @@ def generate_launch_description():
     ]
 
     return LaunchDescription(
-        [rviz, static_tf, robot_state_publisher, move_group, ros2_control]
+        [
+            DeclareLaunchArgument(
+                "use_rviz",
+                default_value="true",
+                description="是否启动 RViz；无界面环境可传 false",
+            ),
+            rviz,
+            static_tf,
+            robot_state_publisher,
+            move_group,
+            ros2_control,
+        ]
         + controller_spawners
     )

@@ -28,6 +28,7 @@ set(DEMO_TARGETS
   04_pick_place
   05_alternatives
   06_merger
+  07_pick_sphere
 )
 
 foreach(demo_target IN LISTS DEMO_TARGETS)

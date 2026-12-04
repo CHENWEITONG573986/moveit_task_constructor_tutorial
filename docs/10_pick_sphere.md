@@ -1,0 +1,103 @@
+# 第 10 章：抓取圆球并返回 home
+
+对应源码：`src/mtc_tutorial/src/07_pick_sphere.cpp`
+
+## 学习目标
+
+- 把 `03_pick` 的圆柱物体改成半径 3.5 cm 的圆球（`SolidPrimitive::SPHERE`）。
+- 抓取后**不做直线抬升**，而是直接让机械臂带着物体回到 `ready` 起始姿态。
+- 回到 home 后打开夹爪释放物体，再先 `detach`、后 `removeObject` 把圆球从规划场景删除。
+- 理解“物体只作视觉参考、不参与碰撞”的 ACM 做法，以及 MTC 中 monitored Stage 的 scene 数据流。
+
+## 1. 任务结构
+
+```text
+CurrentState
+→ ModifyPlanningScene(allow sphere collisions, visual-only)
+→ MoveTo(open hand)
+→ Connect(move to pick)
+→ SerialContainer(pick)
+   ├─ MoveRelative(approach)
+   ├─ ComputeIK(GenerateGraspPose)
+   ├─ MoveTo(close hand)
+   └─ ModifyPlanningScene(attach sphere)
+→ MoveTo(ready)                 ← 不再直线抬升，直接回 home
+→ MoveTo(open hand)             ← 松开
+→ ModifyPlanningScene(detach sphere)
+→ ModifyPlanningScene(remove sphere)
+```
+
+## 2. 运行
+
+```bash
+ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere
+ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere execute:=true
+```
+
+修改圆球位置（重启 demo 生效，因为它要在 `CurrentState` 之前进入场景）：
+
+```bash
+ros2 launch mtc_tutorial demo.launch.py \
+  demo:=07_pick_sphere object_x:=0.45 object_y:=-0.20
+```
+
+## 3. 圆球与圆柱的几何差异
+
+`SolidPrimitive::SPHERE` 只有一个维度：半径（米），与圆柱的 `{高度, 半径}` 不同：
+
+```cpp
+object.primitives[0].type = shape_msgs::msg::SolidPrimitive::SPHERE;
+object.primitives[0].dimensions = {0.035};  // 半径 3.5 cm
+```
+
+圆球直径 7 cm，比 `03_pick` 的圆柱（半径 2 cm）更“胖”。如果沿用侧面抓取并减小抓取偏移，`panda_hand` 的碰撞网格会压进球体，`ComputeIK` 会报 `eef in collision: object - panda_hand`，25 个候选全部被拒。
+
+## 4. 让物体“只显示、不挡碰撞”
+
+MoveIt 的 `CollisionObject` 视觉与碰撞是绑定的，没有 Gazebo 那种独立的 `<visual>` / `<collision>` 开关。因此本示例保留圆球在规划场景中（RViz 正常显示、`GenerateGraspPose` 能引用它、后续能 `attach` / `remove`），但通过 ACM **允许它与机械臂所有 link 碰撞**，达到等效的“仅视觉”效果：
+
+```cpp
+auto allow_sphere = std::make_unique<mtc::stages::ModifyPlanningScene>(
+    "allow sphere collisions (visual-only)");
+allow_sphere->allowCollisions(
+    kObjectName,
+    task.getRobotModel()->getLinkModelNamesWithCollisionGeometry(), true);
+```
+
+关键点在于**放在哪里**。`GenerateGraspPose` 的 scene 直接来自 `setMonitoredStage(...)` 指定的 Stage，而不是抓取容器里排在前面的 Stage。因此：
+
+- 把允许碰撞的 Stage 放在 `CurrentState` 之后、并让它作为 `GenerateGraspPose` 的 monitored stage，grasp IK、approach、close 用的 scene 都会带上这条 ACM 允许。
+- 只把 ACM 修改放在抓取容器内（`approach` 之前）不会影响 grasp IK，因为它的 scene 不经过该 Stage。
+
+> 不要用 `ComputeIK::setIgnoreCollisions(true)` 图省事：它会把**自碰撞**也一并忽略，导致返回穿模的坏位姿，随后 `approach` 的笛卡尔路径 `min_fraction` 直接变成 0。
+
+## 5. 返回 home 而不是抬升
+
+`03_pick` 用 `MoveRelative(lift)` 沿 world +z 抬起。本示例把这一步换成回到命名状态 `ready` 的自由空间规划：
+
+```cpp
+auto return_home = std::make_unique<mtc::stages::MoveTo>(
+    "05 return home with sphere", pipeline);
+return_home->setGroup(kArmGroup);
+return_home->setGoal("ready");
+```
+
+此时圆球已 `attach` 到 `panda_hand`，会随手一起回到 home。
+
+## 6. 删除物体
+
+`removeObject` 只作用于世界物体。圆球此刻是**附着体**，必须先 `detach` 再 `remove`：
+
+```cpp
+detach->detachObject(kObjectName, kHandFrame);
+remove->removeObject(kObjectName);
+```
+
+> 注意：这些场景变化只发生在该候选解携带的 `PlanningScene` 中。只有 `execute:=true` 执行整个解时，`attach` / `detach` / `remove` 才会应用到真实的 `move_group` 场景。仅规划（`execute:=false`）时，RViz 看到的是解内部的场景演化。
+
+## 7. 动手练习
+
+1. 把半径改成 0.05 m（直径 10 cm，超过夹爪最大开度），观察 `close hand` 与抓取结果如何变化。
+2. 去掉 `allow sphere collisions` 这一 Stage，确认 `04.3 grasp pose IK` 是否因 `object - panda_hand` 碰撞报 0 个解。
+3. 把 `05 return home with sphere` 换成 `MoveRelative`，对比“回 home”和“直线抬升”两种收尾。
+4. 打开 RViz 的 Motion Planning Tasks 面板，逐步观察 `approach → grasp → close → attach → return home → release → remove` 的 marker 与场景变化。

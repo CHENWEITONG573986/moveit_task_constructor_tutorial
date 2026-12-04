@@ -16,7 +16,7 @@ def generate_launch_description():
             default_value="01_minimal",
             description=(
                 "Demo 可执行文件名：01_minimal、02_cartesian、03_pick、"
-                "04_pick_place、05_alternatives 或 06_merger"
+                "04_pick_place、05_alternatives、06_merger 或 07_pick_sphere"
             ),
         ),
         DeclareLaunchArgument(
