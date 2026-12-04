@@ -21,8 +21,10 @@
 #include <Eigen/Geometry>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <rclcpp/rclcpp.hpp>
 #include <thread>
 
@@ -48,6 +50,12 @@ class PickSphereTaskNode {
         max_solutions > 0 ? static_cast<std::size_t>(max_solutions) : 0;
     node_->get_parameter_or("object_x", object_x_, 0.5);
     node_->get_parameter_or("object_y", object_y_, -0.25);
+    node_->get_parameter_or("object_z", object_z_, 0.0);
+    // 默认在下面的采样空间内随机生成物体位置；传 randomize_object:=false
+    // 可改用固定的 object_x / object_y / object_z。
+    node_->get_parameter_or("randomize_object", randomize_object_, true);
+    // object_seed<0 表示用随机设备播种；>=0 时固定种子，便于复现同一次位置。
+    node_->get_parameter_or("object_seed", object_seed_, -1);
   }
 
   /**
@@ -63,6 +71,28 @@ class PickSphereTaskNode {
    * @details 必须在创建/初始化 Task 之前调用，GenerateGraspPose 依赖该物体。
    */
   void setupPlanningScene() {
+    if (randomize_object_) {
+      // 采样空间：x∈[0.5,1.0]、y∈[-0.25,0.25]、z∈[0.5,1.0]。
+      // z 不贴地，圆球是悬空的，抓取位姿会随物体位姿一起平移。
+      const std::uint64_t seed =
+          object_seed_ >= 0
+              ? static_cast<std::uint64_t>(object_seed_)
+              : static_cast<std::uint64_t>(std::random_device{}());
+      std::mt19937_64 rng(seed);
+      std::uniform_real_distribution<double> dist_x(0.5, 1.0);
+      std::uniform_real_distribution<double> dist_y(-0.25, 0.25);
+      std::uniform_real_distribution<double> dist_z(0.5, 1.0);
+      object_x_ = dist_x(rng);
+      object_y_ = dist_y(rng);
+      object_z_ = dist_z(rng);
+      RCLCPP_INFO(LOGGER, "随机物体位置: x=%.3f y=%.3f z=%.3f (seed=%llu)",
+                  object_x_, object_y_, object_z_,
+                  static_cast<unsigned long long>(seed));
+    } else {
+      RCLCPP_INFO(LOGGER, "固定物体位置: x=%.3f y=%.3f z=%.3f", object_x_,
+                  object_y_, object_z_);
+    }
+
     moveit_msgs::msg::CollisionObject object;
     object.id = kObjectName;
     object.header.frame_id = "world";
@@ -73,7 +103,7 @@ class PickSphereTaskNode {
     object.primitives[0].dimensions = {0.035};
     object.pose.position.x = object_x_;
     object.pose.position.y = object_y_;
-    object.pose.position.z = 0.0;
+    object.pose.position.z = object_z_;
     object.pose.orientation.w = 1.0;
 
     moveit::planning_interface::PlanningSceneInterface planning_scene_interface;
@@ -295,6 +325,9 @@ class PickSphereTaskNode {
   std::size_t max_solutions_{5};
   double object_x_{0.5};
   double object_y_{-0.25};
+  double object_z_{0.0};
+  bool randomize_object_{true};
+  int object_seed_{-1};
 };
 
 /**

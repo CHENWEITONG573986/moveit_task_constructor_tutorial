@@ -149,8 +149,14 @@ ros2 launch mtc_tutorial demo.launch.py demo:=04_pick_place
 ros2 launch mtc_tutorial demo.launch.py demo:=05_alternatives
 ros2 launch mtc_tutorial demo.launch.py demo:=06_merger
 # 扩展示例：抓取半径 3.5cm 圆球 → 返回 home → 松开 → 删除
+# 默认在 x∈[0.5,1.0]、y∈[-0.25,0.25]、z∈[0.5,1.0] 内随机生成圆球位置
 ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere
+# 固定种子可复现同一次位置；randomize_object:=false 改用 object_x/y/z
+ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere object_seed:=1
+ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere randomize_object:=false object_x:=0.55 object_y:=-0.1 object_z:=0.6
 ```
+
+> 注意：`07_pick_sphere` 的随机范围上限（如 x=1.0、z=1.0）可能超出 Panda 约 0.855 m 的臂展，这类位置的抓取会规划失败。失败属于正常的“超出工作空间”，换一次运行或收紧 `object_x/object_z` 即可。
 
 ## 4. 通用参数
 
@@ -159,8 +165,11 @@ ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere
 | `demo` | `01_minimal` | 要运行的 Demo 可执行文件名 |
 | `execute` | `false` | 规划成功后是否执行代价最低的解 |
 | `max_solutions` | `5` | 最多保留的成功解数量；`0` 表示不主动按数量停止 |
-| `object_x` | `0.5` | 圆柱物体在 `world` 下的 x 坐标 |
-| `object_y` | `-0.25` | 圆柱物体在 `world` 下的 y 坐标 |
+| `object_x` | `0.5` | 物体在 `world` 下的 x 坐标（`07` 固定模式用） |
+| `object_y` | `-0.25` | 物体在 `world` 下的 y 坐标（`07` 固定模式用） |
+| `object_z` | `0.0` | 物体在 `world` 下的 z 坐标（`07` 固定模式用） |
+| `randomize_object` | `true` | 是否随机生成物体位置（仅 `07_pick_sphere`） |
+| `object_seed` | `-1` | 随机种子；`<0` 用随机设备，`>=0` 可复现（仅 `07_pick_sphere`） |
 | `place_y` | `0.5` | 完整示例中相对物体初始坐标系的放置偏移 |
 
 修改物体位置后，必须重新启动 `03_pick` 或 `04_pick_place`，让新物体在 `CurrentState` 创建之前进入规划场景。

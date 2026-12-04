@@ -31,6 +31,17 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument("object_x", default_value="0.5"),
         DeclareLaunchArgument("object_y", default_value="-0.25"),
+        DeclareLaunchArgument("object_z", default_value="0.0"),
+        DeclareLaunchArgument(
+            "randomize_object",
+            default_value="true",
+            description="是否在采样空间内随机生成物体位置（仅 07_pick_sphere）",
+        ),
+        DeclareLaunchArgument(
+            "object_seed",
+            default_value="-1",
+            description="随机种子，<0 用随机设备；>=0 可复现位置（仅 07_pick_sphere）",
+        ),
         DeclareLaunchArgument("place_y", default_value="0.5"),
     ]
 
@@ -47,6 +58,9 @@ def generate_launch_description():
                 "max_solutions": LaunchConfiguration("max_solutions"),
                 "object_x": LaunchConfiguration("object_x"),
                 "object_y": LaunchConfiguration("object_y"),
+                "object_z": LaunchConfiguration("object_z"),
+                "randomize_object": LaunchConfiguration("randomize_object"),
+                "object_seed": LaunchConfiguration("object_seed"),
                 "place_y": LaunchConfiguration("place_y"),
             },
         ],

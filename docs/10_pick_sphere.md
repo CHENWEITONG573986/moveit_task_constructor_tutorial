@@ -34,12 +34,21 @@ ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere
 ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere execute:=true
 ```
 
-修改圆球位置（重启 demo 生效，因为它要在 `CurrentState` 之前进入场景）：
+默认在采样空间内**随机**生成圆球位置：`x∈[0.5, 1.0]`、`y∈[-0.25, 0.25]`、`z∈[0.5, 1.0]`。每次启动会打印本次位置，例如：
+
+```text
+随机物体位置: x=0.567 y=-0.182 z=0.726 (seed=1)
+```
+
+固定种子可复现同一次位置；也可以关掉随机、手动指定坐标：
 
 ```bash
-ros2 launch mtc_tutorial demo.launch.py \
-  demo:=07_pick_sphere object_x:=0.45 object_y:=-0.20
+ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere object_seed:=1
+ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere \
+  randomize_object:=false object_x:=0.55 object_y:=-0.1 object_z:=0.6
 ```
+
+> 可达性：随机范围的上限（如 x=1.0、z=1.0）可能超出 Panda 约 0.855 m 的臂展，这些点抓取会规划失败，属于正常的“超出工作空间”。实测 seed 0/1/3/12 成功、seed 7（x=0.877, z=0.559 且离基座约 1.06 m）失败。需要稳定演示时建议用 `randomize_object:=false` 指定一个较近的位置，或收紧 `object_x` / `object_z`。
 
 ## 3. 圆球与圆柱的几何差异
 
@@ -51,6 +60,8 @@ object.primitives[0].dimensions = {0.035};  // 半径 3.5 cm
 ```
 
 圆球直径 7 cm，比 `03_pick` 的圆柱（半径 2 cm）更“胖”。如果沿用侧面抓取并减小抓取偏移，`panda_hand` 的碰撞网格会压进球体，`ComputeIK` 会报 `eef in collision: object - panda_hand`，25 个候选全部被拒。
+
+由于物体位姿在抓取前已随机确定，`GenerateGraspPose` 会以物体自身坐标系为基准生成抓取位姿，抓取点随物体位置一起平移，无需为每个随机位置手写坐标。
 
 ## 4. 让物体“只显示、不挡碰撞”
 
