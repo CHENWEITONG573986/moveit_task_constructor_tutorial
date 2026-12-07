@@ -127,6 +127,10 @@ bool PickTask::plan() {
                  "home");
     return false;
   }
+
+  // 把规划结果发布到 /solution，供 RViz 的 Motion Planning Tasks 面板点选、
+  // 查看各条解的轨迹。MTC 仅 plan() 不会自动外发，需要显式 publish。
+  task_.publishAllSolutions(false);
   return true;
 }
 

@@ -103,21 +103,24 @@ class PickActionServer {
 
     publishFeedback(gh, 0.05f, "初始化");
 
-    // 为本次 goal 新建任务，绑定进度回调到 action feedback。
-    PickTask pick_task(node_, params_);
-    pick_task.setSolutionFoundCallback([this, gh](std::size_t solutions_found) {
-      const float frac = params_.max_solutions > 0
-                             ? static_cast<float>(solutions_found) /
-                                   static_cast<float>(params_.max_solutions)
-                             : 0.0f;
-      const float progress = 0.15f + 0.25f * std::min(frac, 1.0f);
-      publishFeedback(
-          gh, progress,
-          "规划中，已找到 " + std::to_string(solutions_found) + " 个解",
-          static_cast<std::uint32_t>(solutions_found));
-    });
-    pick_task.setExecuteProgressCallback([this, gh](std::uint32_t sub_id,
-                                                    std::uint32_t sub_no) {
+    // 为本次 goal 新建任务，绑定进度回调到 action feedback。任务作为成员
+    // 长期持有：其内部的 introspection（/solution 发布者）随任务存在，goal
+    // 结束后 RViz 仍可点选查看各条解的轨迹（与 07 demo 的节点成员 task_ 一致）。
+    pick_task_ = std::make_unique<PickTask>(node_, params_);
+    pick_task_->setSolutionFoundCallback(
+        [this, gh](std::size_t solutions_found) {
+          const float frac = params_.max_solutions > 0
+                                 ? static_cast<float>(solutions_found) /
+                                       static_cast<float>(params_.max_solutions)
+                                 : 0.0f;
+          const float progress = 0.15f + 0.25f * std::min(frac, 1.0f);
+          publishFeedback(
+              gh, progress,
+              "规划中，已找到 " + std::to_string(solutions_found) + " 个解",
+              static_cast<std::uint32_t>(solutions_found));
+        });
+    pick_task_->setExecuteProgressCallback([this, gh](std::uint32_t sub_id,
+                                                      std::uint32_t sub_no) {
       const float frac =
           sub_no > 0 ? static_cast<float>(sub_id) / static_cast<float>(sub_no)
                      : 0.0f;
@@ -129,10 +132,10 @@ class PickActionServer {
     });
 
     // 添加圆球并初始化任务。
-    pick_task.setupPlanningScene(goal->object_x, goal->object_y,
-                                 goal->object_z);
+    pick_task_->setupPlanningScene(goal->object_x, goal->object_y,
+                                   goal->object_z);
     publishFeedback(gh, 0.10f, "加载机器人模型并初始化");
-    if (!pick_task.init()) {
+    if (!pick_task_->init()) {
       result->success = false;
       result->message = "MTC 初始化失败";
       gh->abort(result);
@@ -141,7 +144,7 @@ class PickActionServer {
 
     // 规划。
     publishFeedback(gh, 0.15f, "规划中");
-    if (!pick_task.plan()) {
+    if (!pick_task_->plan()) {
       result->success = false;
       result->message = "抓取规划失败：物体可能超出工作空间或不可达";
       gh->abort(result);
@@ -150,7 +153,7 @@ class PickActionServer {
     publishFeedback(gh, 0.40f, "规划完成，开始执行");
 
     // 执行。
-    const auto code = pick_task.execute();
+    const auto code = pick_task_->execute();
     if (code == moveit_msgs::msg::MoveItErrorCodes::SUCCESS) {
       result->success = true;
       result->message = "已移动到物体抓取位姿";
@@ -189,6 +192,9 @@ class PickActionServer {
   rclcpp::Node::SharedPtr node_;  ///< 持有节点，用于创建 server 与日志。
   PickParameters params_;         ///< 抓取参数。
   rclcpp_action::Server<PickAction>::SharedPtr server_;  ///< action server。
+  /// 当前/最近一次 goal 的抓取任务。作为成员长期持有，使 /solution 的
+  /// introspection 在 goal 结束后依然存在，RViz 可持续点选查看轨迹。
+  std::unique_ptr<PickTask> pick_task_;
 };
 
 }  // namespace mtc_server
