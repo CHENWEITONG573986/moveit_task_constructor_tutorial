@@ -141,7 +141,7 @@ pick_server:
     action_name: "pick"
 ```
 
-换成另一台机械臂时，只需改 `arm_group_name` / `hand_group_name` / `hand_frame_name` / 两个命名姿态名，以及按需调整采样范围与偏移，**无需改一行 C++**。仓库里附了一份实测可用的 MR600 示例：`config/pick_server_mr600.yaml`（`jaka_arm` + `eef_link` + `object_frame: base_link` + 空 `eef`/`hand_group`）。
+换成另一台机械臂时，只需改 `arm_group_name` / `hand_group_name` / `hand_frame_name` / 两个命名姿态名，以及按需调整采样范围与偏移，**无需改一行 C++**。仓库里附了一份实测可用的 MR600 示例：`config/pick_server_mr600.yaml`（`jaka_arm` + `gripper_link` + `grasp_frame_offset: 0.1` + `object_frame: base_link` + 空 `eef`/`hand_group`）。该例中 `gripper_link` 停在球心前方 10cm、指尖到球心；若希望法兰本身落在球心，可改成 `hand_frame_name: eef_link` + `offset: 0`。
 
 > **夹爪不走 MoveIt 时**（没有夹爪规划组、finger 不由 MoveIt 控制，但碰撞模型里带夹爪）：把 `hand_group_name` 置空 `""`，并把 `eef_name` 也置空 `""`（SRDF 没有 `end_effector` 时不能把它设成空串以外的值）。此时 `Connect` 只规划机械臂，`hand_frame_name`（碰撞模型中的法兰/夹爪 link）仍用于抓取 IK 与碰撞检测。需保证 finger 固定、且与任务起点状态一致（通常指 finger 初始就固定不动），否则 `Connect` 的关节一致性检查会报 `Deviation in joint ...`。配置了 `hand_group_name`（如 Panda 的 `hand`）时，`Connect` 会一并规划该组，使 finger 与当前状态对齐，从而避免该报错。
 

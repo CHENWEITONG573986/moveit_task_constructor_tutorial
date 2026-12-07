@@ -11,7 +11,7 @@ pick_server:
     arm_group_name: "jaka_arm"
     eef_name: ""                   # SRDF 无 end_effector：必须留空（不能填未知名字）
     hand_group_name: ""            # 夹爪不走 MoveIt：只规划机械臂
-    hand_frame_name: "eef_link"    # IK 目标 / 被移动的 link
+    hand_frame_name: "gripper_link"  # IK 目标 / 被移动的 link（夹爪基座）
     home_pose: "reset_pose"        # 参考姿态：算夹爪初始位置（物体朝向）
     open_pose: ""                  # 无 eef 时不会用到
     # 开始抓取前先移动到的关节角（度，顺序同 jaka_arm）：
@@ -28,12 +28,15 @@ pick_server:
     grasp_angle_delta_deg: 15.0
 
     # ---- 抓取位姿与接近 ----
-    # 90/90/90：工具 z 轴指向物体；offset=0 表示法兰/eef_link 落在物体中心，
-    # 与 MakeRadialPose 的 grasp_final（平移取球心）一致。
+    # 90/90/90：工具 z 轴指向物体（物体 x 轴 = 夹爪 → 物体）。
+    # offset=+0.1：gripper_link 沿接近轴停在球心前方 10cm，指尖正好到球心
+    # （与 07_pick_sphere 的 Panda 约定一致）。若想让法兰落在球心（与
+    # grasp_to_pose 的 grasp_final 平移取 Pc 一致），改成 hand_frame_name=eef_link
+    # 且 offset=0。
     grasp_frame_roll_deg: 90.0
     grasp_frame_pitch_deg: 90.0
     grasp_frame_yaw_deg: 90.0
-    grasp_frame_offset: 0.0
+    grasp_frame_offset: 0.1
     approach_min_dist: 0.10
     approach_max_dist: 0.15
 
