@@ -184,13 +184,15 @@ moveit::core::MoveItErrorCode PickTask::execute() {
 }
 
 /**
- * @brief 组装“抓取 → 返回 home → 松开 → 删除”任务。
+ * @brief 组装“移动到物体抓取位姿”任务（不含夹爪开合与返回原位）。
  * @return 已填充各 Stage 的 MTC 任务对象。
- * @details 结构与 07_pick_sphere 一致，仅把硬编码常量替换为 params_ 中的配置。
+ * @details 只负责把机械臂末端移动到物体处的抓取位姿：
+ *          CurrentState → 允许球体碰撞 → Connect 自由运动 → approach 直线接近
+ *          → 抓取 IK。不做开爪、合爪、附着、返回 home 或删除物体。
  */
 mtc::Task PickTask::createTask() {
   mtc::Task task;
-  task.stages()->setName("pick sphere → return home → release → delete");
+  task.stages()->setName("move to object grasp pose");
   task.loadRobotModel(node_);
 
   // 在 Task 根节点设置公共属性，子 Stage 通过 configureInitFrom(PARENT) 继承。
@@ -198,7 +200,7 @@ mtc::Task PickTask::createTask() {
   task.setProperty("eef", params_.hand_group);
   task.setProperty("ik_frame", params_.hand_frame);
 
-  // 三种规划器分工：OMPL 自由避障 / 夹爪关节插值 / 笛卡尔直线接近。
+  // 规划器：OMPL 自由避障 / 夹爪关节插值 / 笛卡尔直线接近。
   auto pipeline = std::make_shared<mtc::solvers::PipelinePlanner>(node_);
   auto interpolation =
       std::make_shared<mtc::solvers::JointInterpolationPlanner>();
@@ -224,28 +226,23 @@ mtc::Task PickTask::createTask() {
   mtc::Stage* allow_sphere_ptr = allow_sphere.get();
   task.add(std::move(allow_sphere));
 
-  auto open_hand =
-      std::make_unique<mtc::stages::MoveTo>("02 open hand", interpolation);
-  open_hand->setGroup(params_.hand_group);
-  open_hand->setGoal(params_.open_pose);
-  task.add(std::move(open_hand));
-
   auto move_to_pick = std::make_unique<mtc::stages::Connect>(
-      "03 move to pick",
-      mtc::stages::Connect::GroupPlannerVector{{params_.arm_group, pipeline}});
+      "02 move to pick",
+      mtc::stages::Connect::GroupPlannerVector{
+          {params_.arm_group, pipeline}, {params_.hand_group, interpolation}});
   move_to_pick->setTimeout(params_.planning_timeout);
   move_to_pick->properties().configureInitFrom(mtc::Stage::PARENT);
   task.add(std::move(move_to_pick));
 
-  // 抓取序列：接近 → 抓取 IK → 合爪 → 附着。
-  auto pick = std::make_unique<mtc::SerialContainer>("04 pick sphere");
+  // 接近序列：直线接近 → 抓取 IK（末端到达物体抓取位姿，不抓取）。
+  auto pick = std::make_unique<mtc::SerialContainer>("03 approach object");
   task.properties().exposeTo(pick->properties(), {"eef", "group", "ik_frame"});
   pick->properties().configureInitFrom(mtc::Stage::PARENT,
                                        {"eef", "group", "ik_frame"});
 
   {
     auto approach = std::make_unique<mtc::stages::MoveRelative>(
-        "04.1 approach sphere", cartesian);
+        "03.1 approach sphere", cartesian);
     approach->properties().configureInitFrom(mtc::Stage::PARENT, {"group"});
     approach->properties().set("link", params_.hand_frame);
     approach->properties().set("marker_ns", "approach_sphere");
@@ -262,7 +259,7 @@ mtc::Task PickTask::createTask() {
   {
     // 绕圆球 z(yaw) × y(pitch) 两轴、各 ±range 内采样抓取朝向。
     auto generate_grasp =
-        std::make_unique<GenerateGraspPoseRange>("04.2 generate grasp pose");
+        std::make_unique<GenerateGraspPoseRange>("03.2 generate grasp pose");
     generate_grasp->properties().configureInitFrom(mtc::Stage::PARENT);
     generate_grasp->properties().set("marker_ns", "grasp_pose");
     generate_grasp->setObject(kObjectName);
@@ -281,7 +278,7 @@ mtc::Task PickTask::createTask() {
     grasp_frame_transform.translation().z() = params_.grasp_frame_offset;
 
     auto grasp_ik = std::make_unique<mtc::stages::ComputeIK>(
-        "04.3 grasp pose IK", std::move(generate_grasp));
+        "03.3 grasp pose IK", std::move(generate_grasp));
     grasp_ik->setMaxIKSolutions(params_.max_ik_solutions);
     grasp_ik->setMinSolutionDistance(params_.min_solution_distance);
     grasp_ik->setIKFrame(grasp_frame_transform, params_.hand_frame);
@@ -292,46 +289,7 @@ mtc::Task PickTask::createTask() {
     pick->insert(std::move(grasp_ik));
   }
 
-  {
-    auto close_hand =
-        std::make_unique<mtc::stages::MoveTo>("04.4 close hand", interpolation);
-    close_hand->setGroup(params_.hand_group);
-    close_hand->setGoal(params_.close_pose);
-    pick->insert(std::move(close_hand));
-  }
-
-  {
-    auto attach = std::make_unique<mtc::stages::ModifyPlanningScene>(
-        "04.5 attach sphere");
-    attach->attachObject(kObjectName, params_.hand_frame);
-    pick->insert(std::move(attach));
-  }
-
   task.add(std::move(pick));
-
-  // 抓取后直接让机械臂带着圆球回到 home 起始姿态。
-  auto return_home = std::make_unique<mtc::stages::MoveTo>(
-      "05 return home with sphere", pipeline);
-  return_home->setGroup(params_.arm_group);
-  return_home->setGoal(params_.home_pose);
-  task.add(std::move(return_home));
-
-  auto release = std::make_unique<mtc::stages::MoveTo>(
-      "06 open hand to release", interpolation);
-  release->setGroup(params_.hand_group);
-  release->setGoal(params_.open_pose);
-  task.add(std::move(release));
-
-  // 圆球当前仍是附着体，removeObject 只作用于世界物体，因此先 detach。
-  auto detach =
-      std::make_unique<mtc::stages::ModifyPlanningScene>("07 detach sphere");
-  detach->detachObject(kObjectName, params_.hand_frame);
-  task.add(std::move(detach));
-
-  auto remove =
-      std::make_unique<mtc::stages::ModifyPlanningScene>("08 remove sphere");
-  remove->removeObject(kObjectName);
-  task.add(std::move(remove));
 
   return task;
 }

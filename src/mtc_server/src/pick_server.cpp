@@ -153,7 +153,7 @@ class PickActionServer {
     const auto code = pick_task.execute();
     if (code == moveit_msgs::msg::MoveItErrorCodes::SUCCESS) {
       result->success = true;
-      result->message = "抓取并返回 home 完成";
+      result->message = "已移动到物体抓取位姿";
       publishFeedback(gh, 1.0f, "完成");
       gh->succeed(result);
     } else {

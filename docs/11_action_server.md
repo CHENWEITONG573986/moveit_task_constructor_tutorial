@@ -2,7 +2,7 @@
 
 对应源码：`src/mtc_server/`
 
-前 10 章都是一次性运行的 Demo 节点：启动、规划、执行、退出。实际工程里更常见的是把“抓取”做成一个可被反复调用的服务。本章把 `07_pick_sphere` 的任务封装成标准的 ROS 2 action（名为 `/pick`），输入物体坐标，反馈执行进度，并通过 yaml 把机械臂相关参数抽出来，便于换成别的机械臂。
+前 10 章都是一次性运行的 Demo 节点：启动、规划、执行、退出。实际工程里更常见的是把“抓取”做成一个可被反复调用的服务。本章把 `07_pick_sphere` 的任务**精简为“只把机械臂移动到物体的抓取位姿”**（不再开合夹爪、不附着物体、不返回原位、不删除物体），封装成标准的 ROS 2 action（名为 `/pick`），输入物体坐标，反馈执行进度，并通过 yaml 把机械臂相关参数抽出来，便于换成别的机械臂。
 
 ## 1. 为什么要用 action 而不是 service
 
@@ -41,7 +41,21 @@ Feedback 同时覆盖两个阶段：
 - **规划阶段**：`stage` 形如“规划中，已找到 3 个解”，进度从 0.15 递增到 0.40；
 - **执行阶段**：`sub_id / sub_no` 表示“第几条子轨迹 / 共几条”，进度从 0.40 递增到 1.0。
 
-## 3. 任务代码的组织
+## 3. 任务结构与代码组织
+
+本服务的任务只做一件事——把机械臂末端移动到物体处的抓取位姿：
+
+```text
+CurrentState
+→ ModifyPlanningScene(allow sphere collisions, visual-only)
+→ Connect(move to pick)          ← 自由空间运动到预抓取
+→ SerialContainer(approach object)
+   ├─ MoveRelative(approach)     ← 笛卡尔直线接近
+   ├─ GenerateGraspPoseRange     ← 双轴 ±60° 采样抓取朝向
+   └─ ComputeIK(grasp pose IK)   ← 末端到达抓取位姿
+```
+
+> 相比 `07_pick_sphere`，这里**删除了**开爪/合爪、附着物体、返回 home、松爪、删除物体等全部夹爪相关与收尾 Stage。夹爪保持当前状态不变：`Connect` 把 hand 组一并纳入规划组（其目标与当前状态一致，等于零运动），从而跳过 MTC 对“未规划关节”的一致性检查，避免 `Deviation in joint panda_finger_joint1` 报错。
 
 把 `07_pick_sphere.cpp` 拆成三层：
 
@@ -174,7 +188,7 @@ stage: 执行中 (12/12)    progress: 1.00
 stage: 完成
 ```
 
-Result：`success: true`，`message: 抓取并返回 home 完成`。
+Result：`success: true`，`message: 已移动到物体抓取位姿`。
 
 ## 8. 动手练习
 

@@ -3,10 +3,11 @@
 
 /**
  * @file pick_task.hpp
- * @brief 封装“抓取圆球 → 返回 home → 松开 → 删除”的 MTC 任务。
- * @details 把 07_pick_sphere 的任务组装、初始化、规划与执行抽成可复用的
- *          PickTask，并通过两个回调向上层（action server）报告规划与执行
- *          进度。每次抓取目标位置不同，因此本类按 goal 一次性使用。
+ * @brief 封装“移动到物体抓取位姿”的 MTC 任务。
+ * @details 把 07_pick_sphere 中“移动到物体”的部分（不含夹爪开合、附着、
+ *          返回 home 与删除）抽成可复用的 PickTask，并通过两个回调向上层
+ *          （action server）报告规划与执行进度。每次目标位置不同，因此本类
+ *          按 goal 一次性使用。
  * @author 陈维桐 <qinkili@126.com>
  */
 
