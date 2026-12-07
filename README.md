@@ -37,6 +37,7 @@
 | 08 | [RViz 与终端调试](docs/08_debugging.md) | 全部 | 失败定位、Stage 统计、碰撞与 IK 排查 |
 | 09 | [迁移到自己的机器人](docs/09_custom_robot.md) | — | SRDF、控制器、坐标系、IK 与安全清单 |
 | 10 | [抓取圆球并返回 home](docs/10_pick_sphere.md) | `07_pick_sphere` | 球体几何、只视觉 ACM、回 home、删除物体 |
+| 11 | [封装为 action 服务](docs/11_action_server.md) | `mtc_server` | `/pick` action、进度 feedback、yaml 参数、适配机械臂 |
 
 推荐按顺序学习，每章先读“学习目标”和“任务结构”，再运行 Demo，最后完成“动手练习”。
 
