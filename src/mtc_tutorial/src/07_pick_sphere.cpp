@@ -99,9 +99,10 @@ class GenerateGraspPoseRange : public mtc::stages::GeneratePose {
         state.properties().set("target_pose", target_pose_msg);
 
         mtc::SubTrajectory trajectory;
-        // 代价 = 绕 z、y 相对初始姿态的偏离量之和：越接近物体初始姿态代价
-        // 越低，ComputeIK 会优先尝试中心姿态，最终解也更偏向初始朝向。
-        trajectory.setCost(std::abs(az) + std::abs(ay));
+        // 代价 = Rz(az)·Ry(ay) 复合旋转的等价旋转角（axis-angle 的 angle）。
+        // 例如 Rz(30°)·Ry(30°) ≈ 42°，比 Rz(60°) 的 60° 更接近初始姿态，
+        // 因此其代价更低——用旋转角而非 |az|+|ay| 才能正确度量真实偏离。
+        trajectory.setCost(Eigen::AngleAxisd(target_pose.linear()).angle());
         trajectory.setComment("yaw=" + std::to_string(az) +
                               " pitch=" + std::to_string(ay));
         // 为每个候选在 RViz 里画一个坐标轴（grasp frame），便于在
