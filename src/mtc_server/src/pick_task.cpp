@@ -201,7 +201,7 @@ mtc::Task PickTask::createTask() {
 
   // 在 Task 根节点设置公共属性，子 Stage 通过 configureInitFrom(PARENT) 继承。
   task.setProperty("group", params_.arm_group);
-  task.setProperty("eef", params_.hand_group);
+  task.setProperty("eef", params_.eef_name);
   task.setProperty("ik_frame", params_.hand_frame);
 
   // 规划器：OMPL 自由避障 / 夹爪关节插值 / 笛卡尔直线接近。
@@ -230,10 +230,17 @@ mtc::Task PickTask::createTask() {
   mtc::Stage* allow_sphere_ptr = allow_sphere.get();
   task.add(std::move(allow_sphere));
 
-  auto move_to_pick = std::make_unique<mtc::stages::Connect>(
-      "02 move to pick",
-      mtc::stages::Connect::GroupPlannerVector{
-          {params_.arm_group, pipeline}, {params_.hand_group, interpolation}});
+  // Connect：始终规划机械臂；若配置了夹爪规划组（hand_group 非空且存在），
+  // 再一并规划，使 finger 与当前状态保持一致，避免 Connect 的关节一致性
+  // 检查报错。夹爪不走 MoveIt 时可将 hand_group_name 留空，任务只规划机械臂。
+  mtc::stages::Connect::GroupPlannerVector groups{
+      {params_.arm_group, pipeline}};
+  if (!params_.hand_group.empty() &&
+      task.getRobotModel()->getJointModelGroup(params_.hand_group)) {
+    groups.emplace_back(params_.hand_group, interpolation);
+  }
+  auto move_to_pick =
+      std::make_unique<mtc::stages::Connect>("02 move to pick", groups);
   move_to_pick->setTimeout(params_.planning_timeout);
   move_to_pick->properties().configureInitFrom(mtc::Stage::PARENT);
   task.add(std::move(move_to_pick));

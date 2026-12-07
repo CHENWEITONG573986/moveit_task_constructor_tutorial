@@ -112,7 +112,8 @@ send_opts.feedback_callback = [this](auto, auto feedback) {
 pick_server:
   ros__parameters:
     arm_group_name: "panda_arm"
-    hand_group_name: "hand"
+    eef_name: "hand"             # 末端执行器（用于 IK 与预抓取）
+    hand_group_name: "hand"      # Connect 一并规划的夹爪组；不走 MoveIt 时置空 ""
     hand_frame_name: "panda_hand"
     home_pose: "ready"
     open_pose: "open"
@@ -134,7 +135,9 @@ pick_server:
     action_name: "pick"
 ```
 
-换成另一台机械臂时，只需改 `arm_group_name` / `hand_group_name` / `hand_frame_name` / 三个命名姿态名，以及按需调整采样范围与偏移，**无需改一行 C++**。
+换成另一台机械臂时，只需改 `arm_group_name` / `hand_group_name` / `hand_frame_name` / 两个命名姿态名，以及按需调整采样范围与偏移，**无需改一行 C++**。
+
+> **夹爪不走 MoveIt 时**（没有夹爪规划组、finger 不由 MoveIt 控制，但碰撞模型里带夹爪）：把 `hand_group_name` 置空 `""`。此时 `Connect` 只规划机械臂，`hand_frame_name`（碰撞模型中的夹爪 link）仍用于抓取 IK 与碰撞检测。需保证 finger 固定、且与任务起点状态一致（通常指 finger 初始就固定不动），否则 `Connect` 的关节一致性检查会报 `Deviation in joint ...`。配置了 `hand_group_name`（如 Panda 的 `hand`）时，`Connect` 会一并规划该组，使 finger 与当前状态对齐，从而避免该报错。
 
 ## 6. 一个必须踩的坑：automatically_declare
 

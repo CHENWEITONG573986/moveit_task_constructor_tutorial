@@ -6,7 +6,8 @@ pick_server:
   ros__parameters:
     # ---- 机械臂结构（适配不同机械臂的关键）----
     arm_group_name: "panda_arm"    # 机械臂规划组
-    hand_group_name: "hand"        # 夹爪规划组
+    eef_name: "hand"               # 末端执行器（用于 IK 与预抓取）
+    hand_group_name: "hand"        # Connect 一并规划的夹爪组（不走 MoveIt 时置空 ""）
     hand_frame_name: "panda_hand"  # IK 目标 / 夹爪 link
     home_pose: "ready"             # 参考姿态：算夹爪初始位置（物体朝向）
     open_pose: "open"              # 抓取 IK 计算时夹爪预姿态（张开）

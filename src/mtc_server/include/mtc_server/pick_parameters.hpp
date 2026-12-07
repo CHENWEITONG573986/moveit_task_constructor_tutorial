@@ -26,8 +26,10 @@ namespace mtc_server {
  */
 struct PickParameters {
   // ---- 机械臂结构（适配不同机械臂的关键）----
-  std::string arm_group{"panda_arm"};    ///< 机械臂规划组。
-  std::string hand_group{"hand"};        ///< 夹爪规划组。
+  std::string arm_group{"panda_arm"};  ///< 机械臂规划组。
+  std::string eef_name{"hand"};        ///< 末端执行器名（用于 IK 与预抓取）。
+  std::string hand_group{
+      "hand"};  ///< Connect 一并规划的夹爪组（不走 MoveIt 时置空）。
   std::string hand_frame{"panda_hand"};  ///< IK 目标 / 夹爪 link。
   std::string home_pose{"ready"};  ///< 参考姿态：算夹爪初始位置（物体朝向）。
   std::string open_pose{"open"};   ///< 抓取 IK 计算时夹爪预姿态（张开）。
@@ -71,6 +73,7 @@ struct PickParameters {
 inline PickParameters loadPickParameters(const rclcpp::Node::SharedPtr& node) {
   PickParameters p;
   node->get_parameter_or("arm_group_name", p.arm_group, p.arm_group);
+  node->get_parameter_or("eef_name", p.eef_name, p.eef_name);
   node->get_parameter_or("hand_group_name", p.hand_group, p.hand_group);
   node->get_parameter_or("hand_frame_name", p.hand_frame, p.hand_frame);
   node->get_parameter_or("home_pose", p.home_pose, p.home_pose);
