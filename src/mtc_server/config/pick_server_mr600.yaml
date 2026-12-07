@@ -41,8 +41,8 @@ pick_server:
     approach_max_dist: 0.15
 
     # ---- IK 求解 ----
-    max_ik_solutions: 1
-    min_solution_distance: 1.0
+    max_ik_solutions: 8            # 每个抓取位姿最多保留的 IK 解（腕部冗余）
+    min_solution_distance: 1.0     # 丢弃过于相似的 IK 解（弧度）
 
     # ---- 规划 ----
     planning_timeout: 5.0
