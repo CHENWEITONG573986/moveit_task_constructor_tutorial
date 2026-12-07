@@ -18,6 +18,7 @@
 #include <moveit/task_constructor/solvers.h>
 #include <moveit/task_constructor/stages.h>
 #include <moveit/task_constructor/task.h>
+#include <rviz_marker_tools/marker_creation.h>
 
 #include <Eigen/Geometry>
 #include <cmath>
@@ -101,6 +102,10 @@ class GenerateGraspPoseRange : public mtc::stages::GeneratePose {
         trajectory.setCost(0.0);
         trajectory.setComment("yaw=" + std::to_string(az) +
                               " pitch=" + std::to_string(ay));
+        // 为每个候选在 RViz 里画一个坐标轴（grasp frame），便于在
+        // Motion Planning Tasks 面板点选查看每个采样姿态。
+        rviz_marker_tools::appendFrame(trajectory.markers(), target_pose_msg,
+                                       0.1, "grasp frame");
         spawn(std::move(state), std::move(trajectory));
       }
     }
@@ -323,6 +328,7 @@ class PickSphereTaskNode {
       auto generate_grasp =
           std::make_unique<GenerateGraspPoseRange>("04.2 generate grasp pose");
       generate_grasp->properties().configureInitFrom(mtc::Stage::PARENT);
+      generate_grasp->properties().set("marker_ns", "grasp_pose");
       generate_grasp->setObject(kObjectName);
       generate_grasp->setAngleDelta(M_PI / 12.0);  // 15° 步长
       generate_grasp->setZRange(grasp_z_range_);   // 绕 z ±range
