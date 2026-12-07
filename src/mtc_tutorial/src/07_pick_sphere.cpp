@@ -13,6 +13,7 @@
  *          5. 先 detach 再 removeObject，把圆球从规划场景中删除。
  */
 
+#include <moveit/planning_scene/planning_scene.h>
 #include <moveit/planning_scene_interface/planning_scene_interface.h>
 #include <moveit/task_constructor/solvers.h>
 #include <moveit/task_constructor/stages.h>
@@ -30,6 +31,81 @@
 
 namespace mtc = moveit::task_constructor;
 static const rclcpp::Logger LOGGER = rclcpp::get_logger("mtc_07_pick_sphere");
+
+/**
+ * @brief 绕物体 z(yaw) × y(pitch) 两轴、各自 ±range 内采样的抓取位姿生成器。
+ * @details 原生 GenerateGraspPose 只能绕单根轴整圈（0~360°）采样；本类扩展为
+ *          双轴组合、且范围可限（中心为物体当前姿态，即 0°），用于在物体初始
+ *          朝向附近的有限邻域内枚举抓取方向。
+ */
+class GenerateGraspPoseRange : public mtc::stages::GeneratePose {
+ public:
+  explicit GenerateGraspPoseRange(
+      const std::string& name = "generate grasp pose range")
+      : GeneratePose(name) {
+    auto& p = properties();
+    p.declare<std::string>("eef", "name of end-effector");
+    p.declare<std::string>("object");
+    p.declare<std::string>("pregrasp", "open", "pregrasp posture");
+    p.declare<double>("z_range", M_PI / 3.0,
+                      "绕物体 z 轴的半采样范围 (rad)，默认 ±60°");
+    p.declare<double>("y_range", M_PI / 3.0,
+                      "绕物体 y 轴的半采样范围 (rad)，默认 ±60°");
+    p.declare<double>("angle_delta", M_PI / 12.0, "采样步长 (rad)，默认 15°");
+  }
+
+  void setObject(const std::string& object) { setProperty("object", object); }
+  void setZRange(double range) { setProperty("z_range", range); }
+  void setYRange(double range) { setProperty("y_range", range); }
+  void setAngleDelta(double delta) { setProperty("angle_delta", delta); }
+
+  void compute() override {
+    if (upstream_solutions_.empty()) return;
+    const mtc::SolutionBase& s = *upstream_solutions_.pop();
+    planning_scene::PlanningScenePtr scene = s.end()->scene()->diff();
+
+    const auto& p = properties();
+    const std::string object = p.get<std::string>("object");
+    const std::string eef = p.get<std::string>("eef");
+    const std::string pregrasp = p.get<std::string>("pregrasp");
+    const double z_range = p.get<double>("z_range");
+    const double y_range = p.get<double>("y_range");
+    const double delta = p.get<double>("angle_delta");
+
+    // 预抓取姿态：把末端组设成开爪，供下游 ComputeIK 以此为基础求关节解。
+    if (const auto* jmg = scene->getRobotModel()->getEndEffector(eef))
+      scene->getCurrentStateNonConst().setToDefaultValues(jmg, pregrasp);
+
+    // 绕 z(yaw) × 绕 y(pitch)，各在 ±range 内步进；0° 即物体当前姿态。
+    for (double az = -z_range; az <= z_range + 1e-9; az += delta) {
+      for (double ay = -y_range; ay <= y_range + 1e-9; ay += delta) {
+        Eigen::Isometry3d target_pose(
+            Eigen::AngleAxisd(az, Eigen::Vector3d::UnitZ()) *
+            Eigen::AngleAxisd(ay, Eigen::Vector3d::UnitY()));
+
+        geometry_msgs::msg::PoseStamped target_pose_msg;
+        target_pose_msg.header.frame_id = object;  // 物体坐标系内、相对初始姿态
+        const Eigen::Quaterniond q(target_pose.linear());
+        target_pose_msg.pose.orientation.x = q.x();
+        target_pose_msg.pose.orientation.y = q.y();
+        target_pose_msg.pose.orientation.z = q.z();
+        target_pose_msg.pose.orientation.w = q.w();
+        target_pose_msg.pose.position.x = target_pose.translation().x();
+        target_pose_msg.pose.position.y = target_pose.translation().y();
+        target_pose_msg.pose.position.z = target_pose.translation().z();
+
+        mtc::InterfaceState state(scene);
+        state.properties().set("target_pose", target_pose_msg);
+
+        mtc::SubTrajectory trajectory;
+        trajectory.setCost(0.0);
+        trajectory.setComment("yaw=" + std::to_string(az) +
+                              " pitch=" + std::to_string(ay));
+        spawn(std::move(state), std::move(trajectory));
+      }
+    }
+  }
+};
 
 /**
  * @brief 抓取圆球并返回 home 的任务节点。
@@ -56,6 +132,14 @@ class PickSphereTaskNode {
     node_->get_parameter_or("randomize_object", randomize_object_, true);
     // object_seed<0 表示用随机设备播种；>=0 时固定种子，便于复现同一次位置。
     node_->get_parameter_or("object_seed", object_seed_, -1);
+
+    // 抓取朝向采样范围（度），相对物体当前姿态、绕 z/y 各 ±range。
+    double z_range_deg = 60.0;
+    double y_range_deg = 60.0;
+    node_->get_parameter_or("grasp_z_range_deg", z_range_deg, 60.0);
+    node_->get_parameter_or("grasp_y_range_deg", y_range_deg, 60.0);
+    grasp_z_range_ = z_range_deg * M_PI / 180.0;
+    grasp_y_range_ = y_range_deg * M_PI / 180.0;
   }
 
   /**
@@ -234,15 +318,15 @@ class PickSphereTaskNode {
     }
 
     {
-      // 绕圆球 z 轴采样抓取朝向。圆球旋转对称，但不同朝向对应不同腕部姿态，
-      // MTC 会筛选可达且无碰撞的候选。
-      auto generate_grasp = std::make_unique<mtc::stages::GenerateGraspPose>(
-          "04.2 generate grasp pose");
+      // 绕圆球 z(yaw) × y(pitch) 两轴、各 ±range（默认 ±60°）内采样抓取朝向。
+      // 圆球旋转对称，但不同朝向对应不同腕部姿态，ComputeIK 会筛可达且无碰撞者。
+      auto generate_grasp =
+          std::make_unique<GenerateGraspPoseRange>("04.2 generate grasp pose");
       generate_grasp->properties().configureInitFrom(mtc::Stage::PARENT);
-      generate_grasp->properties().set("marker_ns", "grasp_pose");
-      generate_grasp->setPreGraspPose("open");
       generate_grasp->setObject(kObjectName);
-      generate_grasp->setAngleDelta(M_PI / 12.0);
+      generate_grasp->setAngleDelta(M_PI / 12.0);  // 15° 步长
+      generate_grasp->setZRange(grasp_z_range_);   // 绕 z ±range
+      generate_grasp->setYRange(grasp_y_range_);   // 绕 y ±range
       generate_grasp->setMonitoredStage(allow_sphere_ptr);
 
       // 物体坐标系到夹爪 IK 坐标系的固定变换。
@@ -328,6 +412,8 @@ class PickSphereTaskNode {
   double object_z_{0.0};
   bool randomize_object_{true};
   int object_seed_{-1};
+  double grasp_z_range_{M_PI / 3.0};
+  double grasp_y_range_{M_PI / 3.0};
 };
 
 /**

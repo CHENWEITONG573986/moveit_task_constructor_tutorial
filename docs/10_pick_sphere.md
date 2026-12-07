@@ -8,6 +8,7 @@
 - 抓取后**不做直线抬升**，而是直接让机械臂带着物体回到 `ready` 起始姿态。
 - 回到 home 后打开夹爪释放物体，再先 `detach`、后 `removeObject` 把圆球从规划场景删除。
 - 理解“物体只作视觉参考、不参与碰撞”的 ACM 做法，以及 MTC 中 monitored Stage 的 scene 数据流。
+- 用自定义 Generator（`GenerateGraspPoseRange`）实现绕物体 z/y **两轴、限 ±60° 范围**的抓取朝向采样，替代原生只能绕单轴整圈的 `GenerateGraspPose`。
 
 ## 1. 任务结构
 
@@ -18,7 +19,7 @@ CurrentState
 → Connect(move to pick)
 → SerialContainer(pick)
    ├─ MoveRelative(approach)
-   ├─ ComputeIK(GenerateGraspPose)
+   ├─ ComputeIK(GenerateGraspPoseRange)   ← 绕 z/y 两轴、±60° 内采样
    ├─ MoveTo(close hand)
    └─ ModifyPlanningScene(attach sphere)
 → MoveTo(ready)                 ← 不再直线抬升，直接回 home
@@ -62,6 +63,29 @@ object.primitives[0].dimensions = {0.035};  // 半径 3.5 cm
 圆球直径 7 cm，比 `03_pick` 的圆柱（半径 2 cm）更“胖”。如果沿用侧面抓取并减小抓取偏移，`panda_hand` 的碰撞网格会压进球体，`ComputeIK` 会报 `eef in collision: object - panda_hand`，25 个候选全部被拒。
 
 由于物体位姿在抓取前已随机确定，`GenerateGraspPose` 会以物体自身坐标系为基准生成抓取位姿，抓取点随物体位置一起平移，无需为每个随机位置手写坐标。
+
+### 3.1 双轴、限范围的抓取朝向采样
+
+原生 `GenerateGraspPose` 只能绕单根轴整圈（0~360°）采样，无法绕 y、z 两轴组合、也无法限制范围。因此本章自定义了一个 `GenerateGraspPoseRange`（继承 `GeneratePose`，定义在 `07_pick_sphere.cpp` 顶部）：
+
+```cpp
+for (double az = -z_range; az <= z_range + 1e-9; az += delta) {   // 绕 z(yaw)
+  for (double ay = -y_range; ay <= y_range + 1e-9; ay += delta) { // 绕 y(pitch)
+    Eigen::Isometry3d target_pose(
+        Eigen::AngleAxisd(az, Eigen::Vector3d::UnitZ()) *
+        Eigen::AngleAxisd(ay, Eigen::Vector3d::UnitY()));
+    // target_pose 的 frame = object，是“相对物体当前姿态”的旋转，0° 即初始朝向
+    ...
+  }
+}
+```
+
+要点：
+
+- **范围可限**：`z_range` / `y_range` 默认 `±60°`（约 `M_PI/3`），通过 launch 参数 `grasp_z_range_deg` / `grasp_y_range_deg` 调整。
+- **步长**：`angle_delta = 15°`，候选数 = `(2×range/step + 1)²`，默认 `9×9 = 81` 个。
+- **中心即物体初始姿态**：`target_pose.header.frame_id = object`，绕角 `az`/`ay` 都是相对物体当前朝向的偏移，所以“±60°”天然以物体初始朝向为中心。
+- 每个候选照旧只设 `target_pose`，交给下游 `ComputeIK` 求关节解、做碰撞筛选，与原生流程完全一致。
 
 ## 4. 让物体“只显示、不挡碰撞”
 

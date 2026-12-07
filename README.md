@@ -170,6 +170,8 @@ ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere randomize_object:=f
 | `object_z` | `0.0` | 物体在 `world` 下的 z 坐标（`07` 固定模式用） |
 | `randomize_object` | `true` | 是否随机生成物体位置（仅 `07_pick_sphere`） |
 | `object_seed` | `-1` | 随机种子；`<0` 用随机设备，`>=0` 可复现（仅 `07_pick_sphere`） |
+| `grasp_z_range_deg` | `60.0` | 绕物体 z 轴的抓取朝向采样半范围（度，仅 `07_pick_sphere`） |
+| `grasp_y_range_deg` | `60.0` | 绕物体 y 轴的抓取朝向采样半范围（度，仅 `07_pick_sphere`） |
 | `place_y` | `0.5` | 完整示例中相对物体初始坐标系的放置偏移 |
 
 修改物体位置后，必须重新启动 `03_pick` 或 `04_pick_place`，让新物体在 `CurrentState` 创建之前进入规划场景。

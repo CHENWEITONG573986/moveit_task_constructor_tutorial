@@ -42,6 +42,16 @@ def generate_launch_description():
             default_value="-1",
             description="随机种子，<0 用随机设备；>=0 可复现位置（仅 07_pick_sphere）",
         ),
+        DeclareLaunchArgument(
+            "grasp_z_range_deg",
+            default_value="60.0",
+            description="绕物体 z 轴的抓取朝向采样半范围（度，仅 07_pick_sphere）",
+        ),
+        DeclareLaunchArgument(
+            "grasp_y_range_deg",
+            default_value="60.0",
+            description="绕物体 y 轴的抓取朝向采样半范围（度，仅 07_pick_sphere）",
+        ),
         DeclareLaunchArgument("place_y", default_value="0.5"),
     ]
 
@@ -61,6 +71,8 @@ def generate_launch_description():
                 "object_z": LaunchConfiguration("object_z"),
                 "randomize_object": LaunchConfiguration("randomize_object"),
                 "object_seed": LaunchConfiguration("object_seed"),
+                "grasp_z_range_deg": LaunchConfiguration("grasp_z_range_deg"),
+                "grasp_y_range_deg": LaunchConfiguration("grasp_y_range_deg"),
                 "place_y": LaunchConfiguration("place_y"),
             },
         ],
