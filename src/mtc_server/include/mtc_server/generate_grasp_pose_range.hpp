@@ -52,7 +52,7 @@ class GenerateGraspPoseRange : public mtc::stages::GeneratePose {
             [](const mtc::SubTrajectory& s) { return s.cost(); })));
 
     auto& p = properties();
-    p.declare<std::string>("eef", "name of end-effector");
+    p.declare<std::string>("eef", "", "name of end-effector");
     p.declare<std::string>("object");
     p.declare<std::string>("pregrasp", "open", "pregrasp posture");
     p.declare<double>("z_range", M_PI / 3.0,
@@ -90,8 +90,11 @@ class GenerateGraspPoseRange : public mtc::stages::GeneratePose {
     const double delta = p.get<double>("angle_delta");
 
     // 预抓取姿态：把末端组设成开爪，供下游 ComputeIK 以此为基础求关节解。
-    if (const auto* jmg = scene->getRobotModel()->getEndEffector(eef))
-      scene->getCurrentStateNonConst().setToDefaultValues(jmg, pregrasp);
+    // eef 为空（无 end_effector 的机械臂）时跳过，避免 getEndEffector("") 报错。
+    if (!eef.empty()) {
+      if (const auto* jmg = scene->getRobotModel()->getEndEffector(eef))
+        scene->getCurrentStateNonConst().setToDefaultValues(jmg, pregrasp);
+    }
 
     // 绕 z(yaw) × 绕 y(pitch)，各在 ±range 内步进；0° 即物体当前姿态。
     for (double az = -z_range; az <= z_range + 1e-9; az += delta) {

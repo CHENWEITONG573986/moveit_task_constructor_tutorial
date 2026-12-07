@@ -1,0 +1,53 @@
+# mtc_server / pick action 的 MR600 示例参数（已在 CWT_MR600_WS 的 mock 上验证）。
+#
+# 与 pick_server.yaml（Panda）的差异：
+#   - 机械臂组是 jaka_arm；SRDF 没有 hand 组，也没有 end_effector；
+#   - 根 link 是 base_link（无 virtual_joint），所以 object_frame 用 base_link；
+#   - 抓取 IK 的 link 用 eef_link（法兰系，与 arm_moveit_server 的
+#     grasp_to_pose.cpp 中 setPoseTarget(..., eef_link_) 一致）。
+pick_server:
+  ros__parameters:
+    # ---- 机械臂结构 ----
+    arm_group_name: "jaka_arm"
+    eef_name: ""                   # SRDF 无 end_effector：必须留空（不能填未知名字）
+    hand_group_name: ""            # 夹爪不走 MoveIt：只规划机械臂
+    hand_frame_name: "eef_link"    # IK 目标 / 被移动的 link
+    home_pose: "reset_pose"        # 参考姿态：算夹爪初始位置（物体朝向）
+    open_pose: ""                  # 无 eef 时不会用到
+    # 开始抓取前先移动到的关节角（度，顺序同 jaka_arm）：
+    detect_pose_deg: [-180.0, 90.0, -90.0, 0.0, -90.0, 0.0]
+
+    # ---- 物体 ----
+    object_frame: "base_link"
+    object_radius: 0.035
+    object_point_to_gripper: true  # 物体 x 轴指向抓取点 → 工具 z 指向球心
+
+    # ---- 抓取朝向采样 ----
+    grasp_z_range_deg: 60.0
+    grasp_y_range_deg: 60.0
+    grasp_angle_delta_deg: 15.0
+
+    # ---- 抓取位姿与接近 ----
+    # 90/90/90：工具 z 轴指向物体；offset=0 表示法兰/eef_link 落在物体中心，
+    # 与 MakeRadialPose 的 grasp_final（平移取球心）一致。
+    grasp_frame_roll_deg: 90.0
+    grasp_frame_pitch_deg: 90.0
+    grasp_frame_yaw_deg: 90.0
+    grasp_frame_offset: 0.0
+    approach_min_dist: 0.10
+    approach_max_dist: 0.15
+
+    # ---- IK 求解 ----
+    max_ik_solutions: 1
+    min_solution_distance: 1.0
+
+    # ---- 规划 ----
+    planning_timeout: 5.0
+    max_solutions: 5
+    cartesian_step_size: 0.01
+    cartesian_jump_threshold: 1.5
+    cartesian_max_vel_scaling: 0.2
+    cartesian_max_acc_scaling: 0.2
+
+    # ---- action ----
+    action_name: "pick"

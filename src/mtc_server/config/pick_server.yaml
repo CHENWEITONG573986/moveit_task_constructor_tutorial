@@ -6,14 +6,19 @@ pick_server:
   ros__parameters:
     # ---- 机械臂结构（适配不同机械臂的关键）----
     arm_group_name: "panda_arm"    # 机械臂规划组
-    eef_name: "hand"               # 末端执行器（用于 IK 与预抓取）
+    eef_name: "hand"               # 末端执行器（用于 IK 与预抓取；无 end_effector 时置空 ""）
     hand_group_name: "hand"        # Connect 一并规划的夹爪组（不走 MoveIt 时置空 ""）
     hand_frame_name: "panda_hand"  # IK 目标 / 夹爪 link
     home_pose: "ready"             # 参考姿态：算夹爪初始位置（物体朝向）
     open_pose: "open"              # 抓取 IK 计算时夹爪预姿态（张开）
+    # detect_pose_deg: [...]       # 可选：开始抓取前先移动到的关节角（度，顺序同 arm_group）
+    #                              # 省略或留空表示不移动；例（MR600）：
+    #                              # [-180.0, 90.0, -90.0, 0.0, -90.0, 0.0]
 
     # ---- 物体 ----
+    object_frame: "world"          # 物体坐标 frame（无 virtual_joint 时改为根 link，如 base_link）
     object_radius: 0.035           # 圆球半径（米）
+    object_point_to_gripper: true  # true=物体 x 轴指向抓取点（否则用单位姿态）
 
     # ---- 抓取朝向采样（绕物体 z/y 双轴、限范围）----
     grasp_z_range_deg: 60.0        # 绕 z 半范围（度）
@@ -21,6 +26,11 @@ pick_server:
     grasp_angle_delta_deg: 15.0    # 采样步长（度）
 
     # ---- 抓取位姿与接近 ----
+    # grasp frame = Rx(roll)·Ry(pitch)·Rz(yaw)，再沿 object z 平移 offset。
+    # 90/90/90 使工具 z 轴指向物体（径向抓取），与 07_pick_sphere 一致。
+    grasp_frame_roll_deg: 90.0
+    grasp_frame_pitch_deg: 90.0
+    grasp_frame_yaw_deg: 90.0
     grasp_frame_offset: 0.10       # object 系到 IK 系沿 z 的偏移（米）
     approach_min_dist: 0.10        # 接近阶段最小直线距离（米）
     approach_max_dist: 0.15        # 接近阶段最大直线距离（米）

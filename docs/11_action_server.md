@@ -112,15 +112,21 @@ send_opts.feedback_callback = [this](auto, auto feedback) {
 pick_server:
   ros__parameters:
     arm_group_name: "panda_arm"
-    eef_name: "hand"             # 末端执行器（用于 IK 与预抓取）
+    eef_name: "hand"             # 末端执行器（用于 IK 与预抓取；无 end_effector 时置空 ""）
     hand_group_name: "hand"      # Connect 一并规划的夹爪组；不走 MoveIt 时置空 ""
     hand_frame_name: "panda_hand"
     home_pose: "ready"
     open_pose: "open"
+    # detect_pose_deg: [-180.0, 90.0, -90.0, 0.0, -90.0, 0.0]  # 可选起始关节位姿
+    object_frame: "world"
     object_radius: 0.035
+    object_point_to_gripper: true
     grasp_z_range_deg: 60.0
     grasp_y_range_deg: 60.0
     grasp_angle_delta_deg: 15.0
+    grasp_frame_roll_deg: 90.0
+    grasp_frame_pitch_deg: 90.0
+    grasp_frame_yaw_deg: 90.0
     grasp_frame_offset: 0.10
     approach_min_dist: 0.10
     approach_max_dist: 0.15
@@ -135,9 +141,24 @@ pick_server:
     action_name: "pick"
 ```
 
-换成另一台机械臂时，只需改 `arm_group_name` / `hand_group_name` / `hand_frame_name` / 两个命名姿态名，以及按需调整采样范围与偏移，**无需改一行 C++**。
+换成另一台机械臂时，只需改 `arm_group_name` / `hand_group_name` / `hand_frame_name` / 两个命名姿态名，以及按需调整采样范围与偏移，**无需改一行 C++**。仓库里附了一份实测可用的 MR600 示例：`config/pick_server_mr600.yaml`（`jaka_arm` + `eef_link` + `object_frame: base_link` + 空 `eef`/`hand_group`）。
 
-> **夹爪不走 MoveIt 时**（没有夹爪规划组、finger 不由 MoveIt 控制，但碰撞模型里带夹爪）：把 `hand_group_name` 置空 `""`。此时 `Connect` 只规划机械臂，`hand_frame_name`（碰撞模型中的夹爪 link）仍用于抓取 IK 与碰撞检测。需保证 finger 固定、且与任务起点状态一致（通常指 finger 初始就固定不动），否则 `Connect` 的关节一致性检查会报 `Deviation in joint ...`。配置了 `hand_group_name`（如 Panda 的 `hand`）时，`Connect` 会一并规划该组，使 finger 与当前状态对齐，从而避免该报错。
+> **夹爪不走 MoveIt 时**（没有夹爪规划组、finger 不由 MoveIt 控制，但碰撞模型里带夹爪）：把 `hand_group_name` 置空 `""`，并把 `eef_name` 也置空 `""`（SRDF 没有 `end_effector` 时不能把它设成空串以外的值）。此时 `Connect` 只规划机械臂，`hand_frame_name`（碰撞模型中的法兰/夹爪 link）仍用于抓取 IK 与碰撞检测。需保证 finger 固定、且与任务起点状态一致（通常指 finger 初始就固定不动），否则 `Connect` 的关节一致性检查会报 `Deviation in joint ...`。配置了 `hand_group_name`（如 Panda 的 `hand`）时，`Connect` 会一并规划该组，使 finger 与当前状态对齐，从而避免该报错。
+
+> **`object_frame`**：物体位姿发布在哪个坐标系。Panda 仿真有 `virtual_joint`，可用 `world`；MR600 这类没有虚拟关节、根 link 为 `base_link` 的模型要改成 `base_link`，否则规划场景里会出现 `Unknown frame: world`。
+
+> **`grasp_frame_*`**：抓取坐标系 = `Rx(roll)·Ry(pitch)·Rz(yaw)`，再沿物体 z 平移 `offset`。`90/90/90` 让工具 z 轴指向物体（与 `07_pick_sphere`、MR600 的 `MakeRadialPose` 一致）；`offset` 用来把法兰/手掌退到球心之外，使指腹落在球面附近。
+
+### 5.1 一个容易漏掉的坑：MoveRelative 的 ik_frame
+
+接近 Stage 必须显式设置 `ik_frame`：
+
+```cpp
+approach->setIKFrame(params_.hand_frame);
+```
+
+本仓库当前版本的 `MoveRelative` 通过 **`ik_frame`（PoseStamped）** 确定被移动的 link，并不存在 `link` 属性。旧写法 `properties().set("link", ...)` 只会创建一个没人读取的未声明属性；不设置 `ik_frame` 时会退化为“规划组的默认末端 tip”，而 SRDF 中未定义 `end_effector` 的机械臂（如 MR600 的 `jaka_arm`）没有唯一 tip，于是 `getRobotTipForFrame()` 直接返回 `missing ik_frame`，表现为 `03.1 approach sphere (0/N): missing ik_frame`。Panda 因为有 `end_effector` 才“碰巧”能跑通。
+
 
 ## 6. 一个必须踩的坑：automatically_declare
 

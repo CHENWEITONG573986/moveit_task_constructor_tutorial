@@ -22,6 +22,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <geometry_msgs/msg/vector3_stamped.hpp>
+#include <iostream>
+#include <map>
 #include <memory>
 #include <moveit_msgs/msg/collision_object.hpp>
 #include <moveit_task_constructor_msgs/action/execute_task_solution.hpp>
@@ -64,7 +66,7 @@ PickTask::PickTask(rclcpp::Node::SharedPtr node, const PickParameters& params)
 void PickTask::setupPlanningScene(double x, double y, double z) {
   moveit_msgs::msg::CollisionObject object;
   object.id = kObjectName;
-  object.header.frame_id = "world";
+  object.header.frame_id = params_.object_frame;
   object.operation = moveit_msgs::msg::CollisionObject::ADD;
   object.primitives.resize(1);
   object.primitives[0].type = shape_msgs::msg::SolidPrimitive::SPHERE;
@@ -74,13 +76,15 @@ void PickTask::setupPlanningScene(double x, double y, double z) {
   object.pose.position.y = y;
   object.pose.position.z = z;
 
-  // 物体 x 轴指向“从夹爪 link 到物体”的方向，使初始姿态天然对齐“夹爪朝向
-  // 物体”。FromTwoVectors 返回把世界 x 轴转到 x_dir 的最短弧旋转，y/z 轴随之
-  // 唯一确定。
-  const Eigen::Vector3d object_pos(x, y, z);
-  const Eigen::Vector3d x_dir = (object_pos - hand_position_).normalized();
-  const Eigen::Quaterniond orientation =
-      Eigen::Quaterniond::FromTwoVectors(Eigen::Vector3d::UnitX(), x_dir);
+  // 物体初始朝向：默认让物体 x 轴指向“从夹爪 link 到物体”的方向；也可关闭
+  // （object_point_to_gripper=false）保持单位姿态，适配需要固定物体朝向的臂。
+  Eigen::Quaterniond orientation = Eigen::Quaterniond::Identity();
+  if (params_.object_point_to_gripper) {
+    const Eigen::Vector3d object_pos(x, y, z);
+    const Eigen::Vector3d x_dir = (object_pos - hand_position_).normalized();
+    orientation =
+        Eigen::Quaterniond::FromTwoVectors(Eigen::Vector3d::UnitX(), x_dir);
+  }
   object.pose.orientation.x = orientation.x();
   object.pose.orientation.y = orientation.y();
   object.pose.orientation.z = orientation.z();
@@ -125,6 +129,11 @@ bool PickTask::plan() {
     RCLCPP_ERROR(node_->get_logger(),
                  "抓取规划失败：重点检查 grasp pose IK、move to pick 和 return "
                  "home");
+    std::cerr << task_ << std::endl;  // 打印各 Stage 解数量，便于定位
+    for (const auto& f : task_.failures()) {
+      std::cerr << "[failure] " << f->comment() << std::endl;
+    }
+    task_.explainFailure(std::cerr);  // 打印失败原因（含 IK/碰撞）
     return false;
   }
 
@@ -201,7 +210,12 @@ mtc::Task PickTask::createTask() {
 
   // 在 Task 根节点设置公共属性，子 Stage 通过 configureInitFrom(PARENT) 继承。
   task.setProperty("group", params_.arm_group);
-  task.setProperty("eef", params_.eef_name);
+  // eef 仅在配置了末端执行器时设置。若留空则完全不设置该属性，ComputeIK 会
+  // 退化为用 group + ik_frame 求 IK——适用于 SRDF 没有 end_effector 的机械臂
+  // （如 MR600）。注意：不能设置为空字符串，那会被判定为“Unknown end effector”。
+  if (!params_.eef_name.empty()) {
+    task.setProperty("eef", params_.eef_name);
+  }
   task.setProperty("ik_frame", params_.hand_frame);
 
   // 规划器：OMPL 自由避障 / 夹爪关节插值 / 笛卡尔直线接近。
@@ -218,6 +232,26 @@ mtc::Task PickTask::createTask() {
   auto current_state =
       std::make_unique<mtc::stages::CurrentState>("01 current state");
   task.add(std::move(current_state));
+
+  // 可选：先移动到检测位姿（detect_pose_deg，按 arm_group 关节顺序给出），
+  // 再开始抓取。关节角单位度，内部转弧度。
+  if (!params_.detect_pose_deg.empty()) {
+    const auto* jmg =
+        task.getRobotModel()->getJointModelGroup(params_.arm_group);
+    if (jmg) {
+      const auto& joint_names = jmg->getActiveJointModelNames();
+      std::map<std::string, double> detect_goal;
+      for (std::size_t i = 0;
+           i < joint_names.size() && i < params_.detect_pose_deg.size(); ++i) {
+        detect_goal[joint_names[i]] = params_.detect_pose_deg[i] * kDeg2Rad;
+      }
+      auto detect = std::make_unique<mtc::stages::MoveTo>(
+          "01.5 move to detect pose", pipeline);
+      detect->setGroup(params_.arm_group);
+      detect->setGoal(detect_goal);
+      task.add(std::move(detect));
+    }
+  }
 
   // 圆球只作“视觉模型 + 位姿参考”，不参与与机械臂的碰撞检测。在任务源头
   // （CurrentState 之后）通过 ACM 允许球与所有带碰撞几何的 link 碰撞，并让该
@@ -247,15 +281,26 @@ mtc::Task PickTask::createTask() {
 
   // 接近序列：直线接近 → 抓取 IK（末端到达物体抓取位姿，不抓取）。
   auto pick = std::make_unique<mtc::SerialContainer>("03 approach object");
-  task.properties().exposeTo(pick->properties(), {"eef", "group", "ik_frame"});
-  pick->properties().configureInitFrom(mtc::Stage::PARENT,
-                                       {"eef", "group", "ik_frame"});
+  if (params_.eef_name.empty()) {
+    task.properties().exposeTo(pick->properties(), {"group", "ik_frame"});
+    pick->properties().configureInitFrom(mtc::Stage::PARENT,
+                                         {"group", "ik_frame"});
+  } else {
+    task.properties().exposeTo(pick->properties(),
+                               {"eef", "group", "ik_frame"});
+    pick->properties().configureInitFrom(mtc::Stage::PARENT,
+                                         {"eef", "group", "ik_frame"});
+  }
 
   {
     auto approach = std::make_unique<mtc::stages::MoveRelative>(
         "03.1 approach sphere", cartesian);
     approach->properties().configureInitFrom(mtc::Stage::PARENT, {"group"});
-    approach->properties().set("link", params_.hand_frame);
+    // 显式把 ik_frame 设为 hand_frame（相对该 link 的单位位姿）。当前 MTC 的
+    // MoveRelative 通过 ik_frame 属性确定被移动的 link，没有 "link" 属性；若不
+    // 设置则退化为规划组的默认末端 tip——对于 SRDF 中未定义 end_effector 的
+    // 机械臂（如 MR600 的 jaka_arm）会直接报 "missing ik_frame"。
+    approach->setIKFrame(params_.hand_frame);
     approach->properties().set("marker_ns", "approach_sphere");
     approach->setMinMaxDistance(params_.approach_min_dist,
                                 params_.approach_max_dist);
@@ -273,6 +318,9 @@ mtc::Task PickTask::createTask() {
         std::make_unique<GenerateGraspPoseRange>("03.2 generate grasp pose");
     generate_grasp->properties().configureInitFrom(mtc::Stage::PARENT);
     generate_grasp->properties().set("marker_ns", "grasp_pose");
+    // 显式设置 eef（可能为空串）：避免 eef 属性 undefined；空串时
+    // getEndEffector("") 返回空，pregrasp 自动跳过（用于无 end_effector 的机械臂）。
+    generate_grasp->properties().set("eef", params_.eef_name);
     // 抓取 IK 计算时夹爪预姿态（张开），仅为 IK 计算需要，不是任务动作。
     generate_grasp->properties().set("pregrasp", params_.open_pose);
     generate_grasp->setObject(kObjectName);
@@ -281,12 +329,15 @@ mtc::Task PickTask::createTask() {
     generate_grasp->setYRange(params_.grasp_y_range_deg * kDeg2Rad);
     generate_grasp->setMonitoredStage(allow_sphere_ptr);
 
-    // 物体坐标系到夹爪 IK 坐标系的固定变换。与 03_pick 相同的朝向与 z 偏移。
+    // 物体坐标系到夹爪 IK 坐标系的固定变换（RPY 与 z 偏移可配置）。
     Eigen::Isometry3d grasp_frame_transform = Eigen::Isometry3d::Identity();
     const Eigen::Quaterniond orientation =
-        Eigen::AngleAxisd(M_PI / 2.0, Eigen::Vector3d::UnitX()) *
-        Eigen::AngleAxisd(M_PI / 2.0, Eigen::Vector3d::UnitY()) *
-        Eigen::AngleAxisd(M_PI / 2.0, Eigen::Vector3d::UnitZ());
+        Eigen::AngleAxisd(params_.grasp_frame_roll_deg * kDeg2Rad,
+                          Eigen::Vector3d::UnitX()) *
+        Eigen::AngleAxisd(params_.grasp_frame_pitch_deg * kDeg2Rad,
+                          Eigen::Vector3d::UnitY()) *
+        Eigen::AngleAxisd(params_.grasp_frame_yaw_deg * kDeg2Rad,
+                          Eigen::Vector3d::UnitZ());
     grasp_frame_transform.linear() = orientation.toRotationMatrix();
     grasp_frame_transform.translation().z() = params_.grasp_frame_offset;
 
