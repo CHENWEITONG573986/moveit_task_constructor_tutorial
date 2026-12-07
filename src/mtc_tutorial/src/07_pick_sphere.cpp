@@ -15,6 +15,7 @@
 
 #include <moveit/planning_scene/planning_scene.h>
 #include <moveit/planning_scene_interface/planning_scene_interface.h>
+#include <moveit/robot_model_loader/robot_model_loader.h>
 #include <moveit/task_constructor/cost_terms.h>
 #include <moveit/task_constructor/solvers.h>
 #include <moveit/task_constructor/stages.h>
@@ -204,7 +205,33 @@ class PickSphereTaskNode {
     object.pose.position.x = object_x_;
     object.pose.position.y = object_y_;
     object.pose.position.z = object_z_;
-    object.pose.orientation.w = 1.0;
+
+    // 物体 x 轴指向“从夹爪 link 到物体”的方向，使初始姿态天然对齐“夹爪朝向
+    // 物体”。夹爪位置取 ready 姿态（任务开始时机器人所在姿态）下的 panda_hand
+    // 全局位姿，与 01 current state 读取到的实际初始状态一致。
+    robot_model_loader::RobotModelLoader rml(node_, "robot_description", false);
+    const moveit::core::RobotModelPtr& kmodel = rml.getModel();
+    moveit::core::RobotState state(kmodel);
+    state.setToDefaultValues(kArmGroup, "ready");
+    const Eigen::Isometry3d& hand_pose =
+        state.getGlobalLinkTransform(kHandFrame);
+
+    const Eigen::Vector3d object_pos(object_x_, object_y_, object_z_);
+    const Eigen::Vector3d x_dir =
+        (object_pos - hand_pose.translation()).normalized();
+    // FromTwoVectors 返回把世界 x 轴转到 x_dir 的最短弧旋转，因此物体坐标系的
+    // x 轴恰好指向“夹爪 → 物体”方向，y/z 轴由该最短弧唯一确定。
+    const Eigen::Quaterniond orientation =
+        Eigen::Quaterniond::FromTwoVectors(Eigen::Vector3d::UnitX(), x_dir);
+    object.pose.orientation.x = orientation.x();
+    object.pose.orientation.y = orientation.y();
+    object.pose.orientation.z = orientation.z();
+    object.pose.orientation.w = orientation.w();
+    RCLCPP_INFO(LOGGER,
+                "夹爪位置: x=%.3f y=%.3f z=%.3f，物体 x 轴方向: "
+                "x=%.3f y=%.3f z=%.3f",
+                hand_pose.translation().x(), hand_pose.translation().y(),
+                hand_pose.translation().z(), x_dir.x(), x_dir.y(), x_dir.z());
 
     moveit::planning_interface::PlanningSceneInterface planning_scene_interface;
     if (!planning_scene_interface.applyCollisionObject(object)) {

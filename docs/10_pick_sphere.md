@@ -64,6 +64,32 @@ object.primitives[0].dimensions = {0.035};  // 半径 3.5 cm
 
 由于物体位姿在抓取前已随机确定，`GenerateGraspPose` 会以物体自身坐标系为基准生成抓取位姿，抓取点随物体位置一起平移，无需为每个随机位置手写坐标。
 
+### 3.0 物体初始朝向：x 轴指向夹爪
+
+物体初始姿态不再是世界姿态（单位四元数），而是让物体的 **x 轴指向「从夹爪 link 到物体」的方向**，使初始姿态天然对齐“夹爪朝向物体”：
+
+```cpp
+// 夹爪位置取 ready 姿态（任务开始时机器人所在姿态）下的 panda_hand 全局位姿，
+// 与 01 current state 读取到的实际初始状态一致。
+robot_model_loader::RobotModelLoader rml(node_, "robot_description", false);
+const moveit::core::RobotModelPtr& kmodel = rml.getModel();
+moveit::core::RobotState state(kmodel);
+state.setToDefaultValues(kArmGroup, "ready");
+const Eigen::Isometry3d& hand_pose = state.getGlobalLinkTransform(kHandFrame);
+
+const Eigen::Vector3d object_pos(object_x_, object_y_, object_z_);
+const Eigen::Vector3d x_dir = (object_pos - hand_pose.translation()).normalized();
+// FromTwoVectors 返回把世界 x 轴转到 x_dir 的最短弧旋转，y/z 轴随之唯一确定。
+const Eigen::Quaterniond orientation =
+    Eigen::Quaterniond::FromTwoVectors(Eigen::Vector3d::UnitX(), x_dir);
+```
+
+要点：
+
+- **只约束 x 轴**：物体 x 轴 = `normalize(物体位置 − 夹爪位置)`；y/z 轴由 `FromTwoVectors` 的最短弧旋转唯一确定，无需手动构造正交基。
+- **夹爪位置用 ready 姿态**：任务从 `CurrentState` 开始，而 ros2_control 的初始关节角等于 SRDF 的 `ready` 命名状态，因此用 `setToDefaultValues(kArmGroup, "ready")` 求出的 `panda_hand` 位姿与实际初始状态一致。
+- 圆球旋转对称，物体朝向不会改变“球心位置”与抓取点，只会改变 `GenerateGraspPoseRange` 的采样中心——于是“以初始姿态为中心的 ±60° 采样”天然围绕“夹爪朝向物体”的姿态展开。
+
 ### 3.1 双轴、限范围的抓取朝向采样
 
 原生 `GenerateGraspPose` 只能绕单根轴整圈（0~360°）采样，无法绕 y、z 两轴组合、也无法限制范围。因此本章自定义了一个 `GenerateGraspPoseRange`（继承 `GeneratePose`，定义在 `07_pick_sphere.cpp` 顶部）：
