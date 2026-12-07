@@ -15,6 +15,7 @@
 
 #include <moveit/planning_scene/planning_scene.h>
 #include <moveit/planning_scene_interface/planning_scene_interface.h>
+#include <moveit/task_constructor/cost_terms.h>
 #include <moveit/task_constructor/solvers.h>
 #include <moveit/task_constructor/stages.h>
 #include <moveit/task_constructor/task.h>
@@ -44,6 +45,13 @@ class GenerateGraspPoseRange : public mtc::stages::GeneratePose {
   explicit GenerateGraspPoseRange(
       const std::string& name = "generate grasp pose range")
       : GeneratePose(name) {
+    // GeneratePose 默认用 cost::Constant(0.0)，会在 spawn 时把每个候选的
+    // cost 重新算成 0。这里换成 LambdaCostTerm，让 cost 保留我们在 compute()
+    // 里 setCost 设置的“复合旋转角”值，从而正确反映相对初始姿态的偏离。
+    setCostTerm(std::make_unique<mtc::LambdaCostTerm>(
+        mtc::LambdaCostTerm::SubTrajectoryShortSignature(
+            [](const mtc::SubTrajectory& s) { return s.cost(); })));
+
     auto& p = properties();
     p.declare<std::string>("eef", "name of end-effector");
     p.declare<std::string>("object");
@@ -224,8 +232,8 @@ class PickSphereTaskNode {
       return;
     }
 
-    RCLCPP_INFO(LOGGER, "规划成功，共保留 %zu 个完整解",
-                task_.solutions().size());
+    RCLCPP_INFO(LOGGER, "规划成功，共保留 %zu 个完整解，最优解代价 %.4f",
+                task_.solutions().size(), task_.solutions().front()->cost());
     task_.introspection().publishSolution(*task_.solutions().front());
 
     if (!execute_) {
