@@ -1,6 +1,15 @@
 // Copyright (c) 2026 MTC_demo contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
+/**
+ * @file generate_grasp_pose_range.hpp
+ * @brief 双轴、限范围的抓取位姿生成器 GenerateGraspPoseRange。
+ * @details 原生 GenerateGraspPose 只能绕单根轴整圈（0~360°）采样；本类扩展为
+ *          绕物体 z(yaw) × y(pitch) 两轴、各自 ±range 内采样，中心为物体当前
+ *          姿态（0°），用于在物体初始朝向附近的有限邻域内枚举抓取方向。
+ * @author 陈维桐 <qinkili@126.com>
+ */
+
 #ifndef MTC_SERVER__GENERATE_GRASP_POSE_RANGE_HPP_
 #define MTC_SERVER__GENERATE_GRASP_POSE_RANGE_HPP_
 
@@ -10,9 +19,8 @@
 #include <rviz_marker_tools/marker_creation.h>
 
 #include <Eigen/Geometry>
-#include <geometry_msgs/msg/pose_stamped.hpp>
-
 #include <cmath>
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <memory>
 #include <string>
 
@@ -29,6 +37,10 @@ namespace mtc_server {
  */
 class GenerateGraspPoseRange : public mtc::stages::GeneratePose {
  public:
+  /**
+   * @brief 构造并声明采样相关属性。
+   * @param name Stage 名称。
+   */
   explicit GenerateGraspPoseRange(
       const std::string& name = "generate grasp pose range")
       : GeneratePose(name) {
@@ -50,11 +62,20 @@ class GenerateGraspPoseRange : public mtc::stages::GeneratePose {
     p.declare<double>("angle_delta", M_PI / 12.0, "采样步长 (rad)，默认 15°");
   }
 
+  /// 设置待抓取物体在规划场景中的 ID。
   void setObject(const std::string& object) { setProperty("object", object); }
+  /// 设置绕物体 z 轴的半采样范围（弧度）。
   void setZRange(double range) { setProperty("z_range", range); }
+  /// 设置绕物体 y 轴的半采样范围（弧度）。
   void setYRange(double range) { setProperty("y_range", range); }
+  /// 设置采样步长（弧度）。
   void setAngleDelta(double delta) { setProperty("angle_delta", delta); }
 
+  /**
+   * @brief 生成候选抓取位姿并 spawn。
+   * @details 对每个 (az, ay) 组合构造相对物体坐标系的旋转，写入 target_pose，
+   *          附带“复合旋转角”代价与 grasp frame marker，交给下游 ComputeIK。
+   */
   void compute() override {
     if (upstream_solutions_.empty()) return;
     const mtc::SolutionBase& s = *upstream_solutions_.pop();

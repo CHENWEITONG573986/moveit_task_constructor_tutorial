@@ -1,11 +1,20 @@
 // Copyright (c) 2026 MTC_demo contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
+/**
+ * @file pick_parameters.hpp
+ * @brief pick action 服务端的参数结构体与加载函数。
+ * @details 把 07_pick_sphere 中硬编码的机械臂结构（group / frame / 命名姿态）
+ *          与抓取策略（采样范围、偏移、IK、规划器等）集中成 PickParameters，
+ *          并从 ROS 参数（config/pick_server.yaml）加载，从而无需改代码即可
+ *          适配不同机械臂。
+ * @author 陈维桐 <qinkili@126.com>
+ */
+
 #ifndef MTC_SERVER__PICK_PARAMETERS_HPP_
 #define MTC_SERVER__PICK_PARAMETERS_HPP_
 
 #include <rclcpp/rclcpp.hpp>
-
 #include <string>
 
 namespace mtc_server {
@@ -28,24 +37,24 @@ struct PickParameters {
   double object_radius{0.035};  ///< 圆球半径（米）。
 
   // ---- 抓取朝向采样（绕物体 z/y 双轴、限范围）----
-  double grasp_z_range_deg{60.0};        ///< 绕 z 半范围（度）。
-  double grasp_y_range_deg{60.0};        ///< 绕 y 半范围（度）。
-  double grasp_angle_delta_deg{15.0};    ///< 采样步长（度）。
+  double grasp_z_range_deg{60.0};      ///< 绕 z 半范围（度）。
+  double grasp_y_range_deg{60.0};      ///< 绕 y 半范围（度）。
+  double grasp_angle_delta_deg{15.0};  ///< 采样步长（度）。
 
   // ---- 抓取位姿与接近 ----
-  double grasp_frame_offset{0.10};   ///< object 系到 IK 系沿 z 的偏移（米）。
-  double approach_min_dist{0.10};    ///< 接近阶段最小直线距离（米）。
-  double approach_max_dist{0.15};    ///< 接近阶段最大直线距离（米）。
+  double grasp_frame_offset{0.10};  ///< object 系到 IK 系沿 z 的偏移（米）。
+  double approach_min_dist{0.10};   ///< 接近阶段最小直线距离（米）。
+  double approach_max_dist{0.15};   ///< 接近阶段最大直线距离（米）。
 
   // ---- IK 求解 ----
-  int max_ik_solutions{8};        ///< 每个位姿最多保留的 IK 解。
+  int max_ik_solutions{8};            ///< 每个位姿最多保留的 IK 解。
   double min_solution_distance{1.0};  ///< 丢弃过于相似的 IK 解的距离阈值。
 
   // ---- 规划 ----
-  double planning_timeout{5.0};       ///< 单次规划超时（秒）。
-  int max_solutions{5};               ///< 最多保留的完整解数量。
-  double cartesian_step_size{0.01};   ///< 笛卡尔插值步长（米）。
-  double cartesian_jump_threshold{1.5};  ///< 笛卡尔允许的最大关节跳变。
+  double planning_timeout{5.0};           ///< 单次规划超时（秒）。
+  int max_solutions{5};                   ///< 最多保留的完整解数量。
+  double cartesian_step_size{0.01};       ///< 笛卡尔插值步长（米）。
+  double cartesian_jump_threshold{1.5};   ///< 笛卡尔允许的最大关节跳变。
   double cartesian_max_vel_scaling{0.2};  ///< 笛卡尔最大速度缩放。
   double cartesian_max_acc_scaling{0.2};  ///< 笛卡尔最大加速度缩放。
 

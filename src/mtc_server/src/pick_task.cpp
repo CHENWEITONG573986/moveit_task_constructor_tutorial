@@ -1,6 +1,16 @@
 // Copyright (c) 2026 MTC_demo contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
+/**
+ * @file pick_task.cpp
+ * @brief PickTask 的实现：组装 MTC 抓取任务并规划、执行。
+ * @details 依次实现：构造时缓存 ready 姿态下夹爪位置；setupPlanningScene
+ *          添加圆球并按“夹爪朝向物体”确定其姿态；createTask 组装与 07 一致的
+ *          任务链；plan 规划并报告解数量；execute 自调 execute_task_solution
+ *          以获取子轨迹进度。
+ * @author 陈维桐 <qinkili@126.com>
+ */
+
 #include "mtc_server/pick_task.hpp"
 
 #include <moveit/planning_scene_interface/planning_scene_interface.h>
@@ -27,6 +37,11 @@ namespace {
 constexpr double kDeg2Rad = M_PI / 180.0;
 }
 
+/**
+ * @brief 构造任务并缓存 ready 姿态下夹爪 link 的全局位置。
+ * @param node ROS 节点，用于读取 robot_description 等参数。
+ * @param params 抓取参数（机械臂结构 + 抓取策略）。
+ */
 PickTask::PickTask(rclcpp::Node::SharedPtr node, const PickParameters& params)
     : node_(std::move(node)), params_(params) {
   // 缓存 ready 姿态下夹爪 link 的全局位置：任务从 CurrentState 开始，而
@@ -40,6 +55,12 @@ PickTask::PickTask(rclcpp::Node::SharedPtr node, const PickParameters& params)
       state.getGlobalLinkTransform(params_.hand_frame).translation();
 }
 
+/**
+ * @brief 向 PlanningScene 添加待抓取圆球，并让其 x 轴指向“夹爪 → 物体”。
+ * @param x 物体 x 坐标（world，米）。
+ * @param y 物体 y 坐标（world，米）。
+ * @param z 物体 z 坐标（world，米）。
+ */
 void PickTask::setupPlanningScene(double x, double y, double z) {
   moveit_msgs::msg::CollisionObject object;
   object.id = kObjectName;
@@ -71,6 +92,10 @@ void PickTask::setupPlanningScene(double x, double y, double z) {
   }
 }
 
+/**
+ * @brief 组装任务并初始化（loadRobotModel + init）。
+ * @return 初始化是否成功。
+ */
 bool PickTask::init() {
   task_ = createTask();
   try {
@@ -82,6 +107,10 @@ bool PickTask::init() {
   return true;
 }
 
+/**
+ * @brief 规划抓取任务，并通过 SolutionCallback 报告解数量。
+ * @return 是否至少找到一个完整解。
+ */
 bool PickTask::plan() {
   // 每当找到新的完整解就向上层报告一次进度。
   task_.addSolutionCallback([this](const mtc::SolutionBase&) {
@@ -101,6 +130,10 @@ bool PickTask::plan() {
   return true;
 }
 
+/**
+ * @brief 执行最优解，并通过 execute_task_solution 的 feedback 报告子轨迹进度。
+ * @return MoveIt 错误码；SUCCESS 表示执行成功。
+ */
 moveit::core::MoveItErrorCode PickTask::execute() {
   const auto& solutions = task_.solutions();
   if (solutions.empty()) return moveit::core::MoveItErrorCode::FAILURE;
@@ -150,6 +183,11 @@ moveit::core::MoveItErrorCode PickTask::execute() {
   return result.result->error_code;
 }
 
+/**
+ * @brief 组装“抓取 → 返回 home → 松开 → 删除”任务。
+ * @return 已填充各 Stage 的 MTC 任务对象。
+ * @details 结构与 07_pick_sphere 一致，仅把硬编码常量替换为 params_ 中的配置。
+ */
 mtc::Task PickTask::createTask() {
   mtc::Task task;
   task.stages()->setName("pick sphere → return home → release → delete");

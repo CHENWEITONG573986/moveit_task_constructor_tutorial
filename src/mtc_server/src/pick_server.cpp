@@ -7,6 +7,7 @@
  * @details Goal 是待抓取圆球的目标位置（xyz）；Feedback 报告各阶段进度
  *          （初始化 / 规划中 / 执行中 / 完成，含已找到解数量与执行子轨迹序号）；
  *          Result 返回成功标志与说明。机械臂结构与抓取策略从 yaml 参数加载。
+ * @author 陈维桐 <qinkili@126.com>
  */
 
 #include <algorithm>
@@ -32,6 +33,11 @@ using GoalHandle = rclcpp_action::ServerGoalHandle<PickAction>;
  */
 class PickActionServer {
  public:
+  /**
+   * @brief 创建 /pick action server。
+   * @param node ROS 节点，用于创建 action server 与发布日志。
+   * @param params 抓取参数（含 action 名称）。
+   */
   explicit PickActionServer(const rclcpp::Node::SharedPtr& node,
                             const PickParameters& params)
       : node_(node), params_(params) {
@@ -44,6 +50,11 @@ class PickActionServer {
   }
 
  private:
+  /**
+   * @brief 收到新 goal 时的回调。
+   * @param goal 客户端发送的目标（物体 xyz）。
+   * @return 接受并执行。
+   */
   rclcpp_action::GoalResponse handleGoal(
       const rclcpp_action::GoalUUID&,
       std::shared_ptr<const PickAction::Goal> goal) {
@@ -52,19 +63,33 @@ class PickActionServer {
     return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
   }
 
+  /**
+   * @brief 收到取消请求时的回调。
+   * @param gh 目标句柄。
+   * @return 接受取消请求。
+   */
   rclcpp_action::CancelResponse handleCancel(std::shared_ptr<GoalHandle> gh) {
     RCLCPP_INFO(node_->get_logger(), "收到取消请求");
     (void)gh;
     return rclcpp_action::CancelResponse::ACCEPT;
   }
 
+  /**
+   * @brief goal 被接受后的回调，转入同步执行。
+   * @param gh 目标句柄。
+   */
   void handleAccepted(std::shared_ptr<GoalHandle> gh) {
     // 在 executor 线程里同步执行。MultiThreadedExecutor 的其他线程继续处理
     // move_group 服务与 action feedback 的回调，因此不会互相阻塞。
     execute(gh);
   }
 
-  /// 执行一次抓取并发布进度 feedback。
+  /**
+   * @brief 执行一次抓取并发布进度 feedback。
+   * @param gh 目标句柄，用于发布 feedback 与返回 result。
+   * @details 阶段与进度划分：初始化 0.05、加载模型 0.10、规划 0.15~0.40、
+   *          执行 0.40~1.00，最终返回成功或失败。
+   */
   void execute(std::shared_ptr<GoalHandle> gh) {
     auto result = std::make_shared<PickAction::Result>();
     const auto goal = gh->get_goal();
@@ -138,7 +163,16 @@ class PickActionServer {
     }
   }
 
-  /// 发布一次 feedback（各字段带默认值，便于只更新部分信息）。
+  /**
+   * @brief 发布一次 feedback。
+   * @param gh 目标句柄。
+   * @param progress 进度（0.0~1.0）。
+   * @param stage 当前阶段描述。
+   * @param solutions_found 规划阶段已找到的完整解数量。
+   * @param sub_id 执行阶段当前子轨迹序号（0 起始）。
+   * @param sub_no 执行阶段子轨迹总数。
+   * @details 各字段带默认值，便于只更新部分信息。
+   */
   void publishFeedback(std::shared_ptr<GoalHandle> gh, float progress,
                        const std::string& stage,
                        std::uint32_t solutions_found = 0,
@@ -152,9 +186,9 @@ class PickActionServer {
     gh->publish_feedback(feedback);
   }
 
-  rclcpp::Node::SharedPtr node_;
-  PickParameters params_;
-  rclcpp_action::Server<PickAction>::SharedPtr server_;
+  rclcpp::Node::SharedPtr node_;  ///< 持有节点，用于创建 server 与日志。
+  PickParameters params_;         ///< 抓取参数。
+  rclcpp_action::Server<PickAction>::SharedPtr server_;  ///< action server。
 };
 
 }  // namespace mtc_server
