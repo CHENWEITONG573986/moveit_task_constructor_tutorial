@@ -29,9 +29,8 @@ struct PickParameters {
   std::string arm_group{"panda_arm"};    ///< 机械臂规划组。
   std::string hand_group{"hand"};        ///< 夹爪规划组。
   std::string hand_frame{"panda_hand"};  ///< IK 目标 / 夹爪 link。
-  std::string home_pose{"ready"};        ///< 起始（返回）姿态名。
-  std::string open_pose{"open"};         ///< 开爪姿态名。
-  std::string close_pose{"close"};       ///< 合爪姿态名。
+  std::string home_pose{"ready"};  ///< 参考姿态：算夹爪初始位置（物体朝向）。
+  std::string open_pose{"open"};   ///< 抓取 IK 计算时夹爪预姿态（张开）。
 
   // ---- 物体 ----
   double object_radius{0.035};  ///< 圆球半径（米）。
@@ -76,7 +75,6 @@ inline PickParameters loadPickParameters(const rclcpp::Node::SharedPtr& node) {
   node->get_parameter_or("hand_frame_name", p.hand_frame, p.hand_frame);
   node->get_parameter_or("home_pose", p.home_pose, p.home_pose);
   node->get_parameter_or("open_pose", p.open_pose, p.open_pose);
-  node->get_parameter_or("close_pose", p.close_pose, p.close_pose);
 
   node->get_parameter_or("object_radius", p.object_radius, p.object_radius);
 

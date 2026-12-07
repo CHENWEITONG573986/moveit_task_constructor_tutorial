@@ -116,7 +116,6 @@ pick_server:
     hand_frame_name: "panda_hand"
     home_pose: "ready"
     open_pose: "open"
-    close_pose: "close"
     object_radius: 0.035
     grasp_z_range_deg: 60.0
     grasp_y_range_deg: 60.0

@@ -8,9 +8,8 @@ pick_server:
     arm_group_name: "panda_arm"    # 机械臂规划组
     hand_group_name: "hand"        # 夹爪规划组
     hand_frame_name: "panda_hand"  # IK 目标 / 夹爪 link
-    home_pose: "ready"             # 起始（返回）姿态名
-    open_pose: "open"              # 开爪姿态名
-    close_pose: "close"            # 合爪姿态名
+    home_pose: "ready"             # 参考姿态：算夹爪初始位置（物体朝向）
+    open_pose: "open"              # 抓取 IK 计算时夹爪预姿态（张开）
 
     # ---- 物体 ----
     object_radius: 0.035           # 圆球半径（米）

@@ -266,6 +266,8 @@ mtc::Task PickTask::createTask() {
         std::make_unique<GenerateGraspPoseRange>("03.2 generate grasp pose");
     generate_grasp->properties().configureInitFrom(mtc::Stage::PARENT);
     generate_grasp->properties().set("marker_ns", "grasp_pose");
+    // 抓取 IK 计算时夹爪预姿态（张开），仅为 IK 计算需要，不是任务动作。
+    generate_grasp->properties().set("pregrasp", params_.open_pose);
     generate_grasp->setObject(kObjectName);
     generate_grasp->setAngleDelta(params_.grasp_angle_delta_deg * kDeg2Rad);
     generate_grasp->setZRange(params_.grasp_z_range_deg * kDeg2Rad);
