@@ -1,0 +1,41 @@
+# mtc_server / pick action 服务端参数。
+#
+# 这些参数把 07_pick_sphere 里硬编码的机械臂结构与抓取策略抽出来，
+# 从而无需改代码即可适配不同机械臂（换 group / frame / 命名姿态即可）。
+pick_server:
+  ros__parameters:
+    # ---- 机械臂结构（适配不同机械臂的关键）----
+    arm_group_name: "panda_arm"    # 机械臂规划组
+    hand_group_name: "hand"        # 夹爪规划组
+    hand_frame_name: "panda_hand"  # IK 目标 / 夹爪 link
+    home_pose: "ready"             # 起始（返回）姿态名
+    open_pose: "open"              # 开爪姿态名
+    close_pose: "close"            # 合爪姿态名
+
+    # ---- 物体 ----
+    object_radius: 0.035           # 圆球半径（米）
+
+    # ---- 抓取朝向采样（绕物体 z/y 双轴、限范围）----
+    grasp_z_range_deg: 60.0        # 绕 z 半范围（度）
+    grasp_y_range_deg: 60.0        # 绕 y 半范围（度）
+    grasp_angle_delta_deg: 15.0    # 采样步长（度）
+
+    # ---- 抓取位姿与接近 ----
+    grasp_frame_offset: 0.10       # object 系到 IK 系沿 z 的偏移（米）
+    approach_min_dist: 0.10        # 接近阶段最小直线距离（米）
+    approach_max_dist: 0.15        # 接近阶段最大直线距离（米）
+
+    # ---- IK 求解 ----
+    max_ik_solutions: 8            # 每个位姿最多保留的 IK 解
+    min_solution_distance: 1.0     # 丢弃过于相似的 IK 解
+
+    # ---- 规划 ----
+    planning_timeout: 5.0          # 单次规划超时（秒）
+    max_solutions: 5               # 最多保留的完整解数量
+    cartesian_step_size: 0.01      # 笛卡尔插值步长（米）
+    cartesian_jump_threshold: 1.5  # 笛卡尔允许的最大关节跳变
+    cartesian_max_vel_scaling: 0.2
+    cartesian_max_acc_scaling: 0.2
+
+    # ---- action ----
+    action_name: "pick"            # action server 名称

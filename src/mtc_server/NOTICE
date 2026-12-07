@@ -1,0 +1,20 @@
+# 资料来源与改编说明
+
+本教学项目依据以下 MoveIt / MoveIt Task Constructor 官方资料编写（核对日期：2026-12-02）：
+
+1. MoveIt 2 Humble 官方教程：Pick and Place with MoveIt Task Constructor
+   https://moveit.picknik.ai/humble/doc/tutorials/pick_and_place_with_moveit_task_constructor/pick_and_place_with_moveit_task_constructor.html
+2. MoveIt 2 Humble 官方示例：MoveIt Task Constructor
+   https://moveit.picknik.ai/humble/doc/examples/moveit_task_constructor/moveit_task_constructor_tutorial.html
+3. moveit2_tutorials 仓库 humble 分支
+   https://github.com/moveit/moveit2_tutorials/tree/humble
+4. moveit_task_constructor 仓库 humble 分支
+   https://github.com/moveit/moveit_task_constructor/tree/humble
+
+`01_minimal.cpp`、`03_pick.cpp` 和 `04_pick_place.cpp` 保留官方 Panda 教程的主要 Stage 组织方式，增加中文教学注释、参数检查以及默认关闭执行的开关。
+
+`02_cartesian.cpp`、`05_alternatives.cpp` 和 `06_merger.cpp` 根据 MTC 官方 Demo 和概念文档改写为统一的可运行教学节点。
+
+`bringup.launch.py` 根据官方 Panda 仿真启动文件改写，RViz 配置改为本项目本地文件。
+
+各上游代码和文档的版权归原作者所有。本项目不声称与 PickNik、MoveIt 或 ROS 官方存在隶属或背书关系。

@@ -1,0 +1,20 @@
+# 抓取动作：把指定位置（world 坐标系，单位米）的圆球抓起来并返回 home。
+#
+# 服务端执行流程：添加圆球 → 规划抓取任务 → 执行 → 返回 home 后松开并删除圆球。
+# 通过 feedback 报告每个阶段的进度。
+
+# 目标：待抓取圆球的目标位置。
+float64 object_x
+float64 object_y
+float64 object_z
+---
+# 结果。
+bool success
+string message
+---
+# 反馈：动作执行进度。
+float32 progress       # 0.0 ~ 1.0
+string stage           # 当前阶段描述
+uint32 solutions_found # 规划阶段已找到的完整解数量
+uint32 sub_id          # 执行阶段：当前子轨迹序号（0 起始）
+uint32 sub_no          # 执行阶段：子轨迹总数

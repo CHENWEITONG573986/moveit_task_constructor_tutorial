@@ -62,6 +62,19 @@ MTC_demo/                         # colcon 工作空间根目录
 │       │   ├── bringup.launch.py # Panda、move_group、控制器、RViz
 │       │   └── demo.launch.py    # 按名称启动任意章节 Demo
 │       └── config/mtc.rviz       # Motion Planning Tasks 面板配置
+│   └── mtc_server/               # 把 07 的抓取封装为 /pick action 服务
+│       ├── CMakeLists.txt        # 生成 Pick action + 构建 server
+│       ├── package.xml
+│       ├── action/Pick.action    # Goal=xyz，Feedback=进度，Result=成功/说明
+│       ├── src/
+│       │   ├── pick_task.cpp     # MTC 抓取任务（组装/规划/执行）
+│       │   └── pick_server.cpp   # /pick action server 节点
+│       ├── include/mtc_server/
+│       │   ├── pick_parameters.hpp          # 参数结构 + 加载
+│       │   ├── generate_grasp_pose_range.hpp # 双轴限范围采样生成器
+│       │   └── pick_task.hpp
+│       ├── launch/pick_server.launch.py # 一键盘起 + action server
+│       └── config/pick_server.yaml      # 适配不同机械臂的参数
 ├── cmake/
 │   └── tl_expected_compat.cmake  # MoveIt 2.5.10 的 tl::expected 别名修复
 ├── .clang-format                 # Google C++ Style 格式化配置
@@ -157,6 +170,50 @@ ros2 launch mtc_tutorial demo.launch.py demo:=07_pick_sphere randomize_object:=f
 ```
 
 > 注意：`07_pick_sphere` 的随机范围上限（如 x=1.0、z=1.0）可能超出 Panda 约 0.855 m 的臂展，这类位置的抓取会规划失败。失败属于正常的“超出工作空间”，换一次运行或收紧 `object_x/object_z` 即可。
+
+### 3.4 action 服务：`/pick`（mtc_server）
+
+`mtc_server` 把 `07_pick_sphere` 的抓取任务封装成名为 `/pick` 的 ROS 2 action，输入物体 xyz，反馈执行进度。机械臂结构（group/frame/命名姿态）与抓取策略都从 `config/pick_server.yaml` 加载，便于适配不同机械臂。
+
+一条命令拉起仿真、move_group 与 action server：
+
+```bash
+ros2 launch mtc_server pick_server.launch.py            # 带 RViz
+ros2 launch mtc_server pick_server.launch.py use_rviz:=false   # 无界面
+```
+
+另一个终端发送目标（物体世界坐标 xyz，单位米）：
+
+```bash
+ros2 action send_goal /pick mtc_server/action/Pick \
+  "{object_x: 0.567, object_y: -0.182, object_z: 0.726}" --feedback
+```
+
+feedback 会依次报告：初始化 → 规划中（已找到 N 个解）→ 执行中（第 i/共 n 条子轨迹）→ 完成；result 返回 `success` 与说明。
+
+<details>
+<summary>Pick action 接口</summary>
+
+```text
+# Goal
+float64 object_x
+float64 object_y
+float64 object_z
+---
+# Result
+bool success
+string message
+---
+# Feedback
+float32 progress       # 0.0 ~ 1.0
+string stage           # 当前阶段描述
+uint32 solutions_found # 规划阶段已找到的完整解数量
+uint32 sub_id          # 执行阶段：当前子轨迹序号（0 起始）
+uint32 sub_no          # 执行阶段：子轨迹总数
+```
+</details>
+
+适配其他机械臂时，修改 `src/mtc_server/config/pick_server.yaml` 里的 `arm_group_name` / `hand_group_name` / `hand_frame_name` / `home_pose` / `open_pose` / `close_pose` 等即可，无需改代码。
 
 ## 4. 通用参数
 
